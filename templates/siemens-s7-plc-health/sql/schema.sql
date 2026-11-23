@@ -61,6 +61,10 @@ UPDATE plc_registry SET paths = '{PN}', area = 'site01', firmware = 'V2.6' WHERE
 -- Since 2026-11-19 a PLC REGISTERS ITSELF: the broker sends its row once a minute (the decoder's registration(), kind
 -- "Register"), plc_ingest() inserts it when missing and its model into plc_model the same way; nothing here per PLC. The two
 -- rows above predate that and stay. A change to a registered row (area, watchdog_ms …) is an UPDATE: the writer cannot.
+-- simulated (2026-11-23): the CPU is a simulator (PLCSIM), so the fleet labels it; a registration sends it. A PLC
+-- registered before that gets it here, once, from its area's "(simulated)" mark.
+ALTER TABLE plc_registry ADD COLUMN IF NOT EXISTS simulated boolean;
+UPDATE plc_registry SET simulated = (coalesce(area, '') LIKE '%(simulated)%') WHERE simulated IS NULL;
 
 -- One per record, first path wins.
 CREATE TABLE IF NOT EXISTS plc_cycle (
@@ -329,12 +333,13 @@ BEGIN
         -- the store route's statement: a failed statement there was measured to cost neighbouring messages too, so it
         -- becomes a WARNING in the database log.
         BEGIN
-            INSERT INTO plc_model (model, family, interfaces, description)
-            VALUES (msg->>'model', msg->>'family', '{}', 'registered by the broker; not yet listed in plc_fleet.sql')
+            INSERT INTO plc_model (model, family, interfaces, description, vendor)
+            VALUES (msg->>'model', msg->>'family', '{}', 'registered by the broker; not yet listed in plc_fleet.sql', msg->>'vendor')
             ON CONFLICT DO NOTHING;
-            INSERT INTO plc_registry (plc_id, clock_zone, description, family, model, order_no, paths, area, firmware)
+            INSERT INTO plc_registry (plc_id, clock_zone, description, family, model, order_no, paths, area, firmware, simulated)
             VALUES (pid, coalesce(msg->>'clock_zone', 'UTC'), msg->>'description', msg->>'family', msg->>'model', msg->>'order_no',
-                    ARRAY(SELECT jsonb_array_elements_text(msg->'paths')), msg->>'area', msg->>'firmware')
+                    ARRAY(SELECT jsonb_array_elements_text(msg->'paths')), msg->>'area', msg->>'firmware',
+                    (msg->>'simulated')::boolean)
             ON CONFLICT DO NOTHING;
         EXCEPTION WHEN OTHERS THEN
             RAISE WARNING 'plc_ingest: registration of % failed: %', pid, SQLERRM;

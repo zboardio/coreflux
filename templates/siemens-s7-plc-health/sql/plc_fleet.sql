@@ -20,13 +20,18 @@ CREATE TABLE IF NOT EXISTS plc_model (
     watchdog_default_ms integer NOT NULL DEFAULT 150,   -- TIA's preset maximum cycle time; a PLC's own: plc_registry.watchdog_ms
     description         text
 );
+-- vendor (2026-11-23): the OEM, the first column of every overview (the kit grows beyond Siemens, plan
+-- 2026-11-plc-stack-expansion). A model the broker registers brings it (plc_ingest(), kind Register).
+ALTER TABLE plc_model ADD COLUMN IF NOT EXISTS vendor text;
 -- Git is the source: a re-apply puts every row back as written here.
-INSERT INTO plc_model (model, family, interfaces, watchdog_default_ms, description) VALUES
-    ('CPU 315-2 PN/DP', 's7-300', '{X1 MPI/DP,X2 PN}', 150, 'S7-300, an MPI/DP interface and one PROFINET interface'),
-    ('CPU 1511-1 PN', 's7-1500', '{X1 PN}', 150, 'S7-1500, one PROFINET interface (two ports)'),
-    ('CPU 1214C AC/DC/Rly G2', 's7-1200', '{X1 PN}', 150, 'S7-1200 G2, one PROFINET interface (two ports)')
-ON CONFLICT (model) DO UPDATE SET family = EXCLUDED.family, interfaces = EXCLUDED.interfaces,
+INSERT INTO plc_model (model, vendor, family, interfaces, watchdog_default_ms, description) VALUES
+    ('CPU 315-2 PN/DP', 'Siemens', 's7-300', '{X1 MPI/DP,X2 PN}', 150, 'S7-300, an MPI/DP interface and one PROFINET interface'),
+    ('CPU 1511-1 PN', 'Siemens', 's7-1500', '{X1 PN}', 150, 'S7-1500, one PROFINET interface (two ports)'),
+    ('CPU 1214C AC/DC/Rly G2', 'Siemens', 's7-1200', '{X1 PN}', 150, 'S7-1200 G2, one PROFINET interface (two ports)')
+ON CONFLICT (model) DO UPDATE SET vendor = EXCLUDED.vendor, family = EXCLUDED.family, interfaces = EXCLUDED.interfaces,
                                   watchdog_default_ms = EXCLUDED.watchdog_default_ms, description = EXCLUDED.description;
+-- A model the broker registered before it sent a vendor (CPU 1516-3 PN/DP, 2026-11-19): the S7 families are Siemens'.
+UPDATE plc_model SET vendor = 'Siemens' WHERE vendor IS NULL AND family LIKE 's7-%';
 
 -- ── the PLC as data ───────────────────────────────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION plc_paths(p text) RETURNS text[] LANGUAGE sql STABLE AS $$
@@ -219,7 +224,8 @@ $$;
 -- Dropped and created, so a changed column list applies.
 DROP VIEW IF EXISTS plc_latest;
 CREATE VIEW plc_latest AS
-SELECT r.plc_id, coalesce(r.area, '(none)') AS area, coalesce(r.family, m.family, '(unknown)') AS family,
+SELECT r.plc_id, coalesce(m.vendor, '(unknown)') AS vendor, coalesce(r.simulated, false) AS simulated,
+       coalesce(r.area, '(none)') AS area, coalesce(r.family, m.family, '(unknown)') AS family,
        coalesce(r.model, '(unknown)') AS model, r.order_no,
        coalesce(plc_firmware_of(r.plc_id), '(unknown)') AS firmware,
        coalesce(r.paths, '{}') AS paths, cardinality(coalesce(r.paths, '{}')) AS paths_total, ps.paths_online, ps.path_states,

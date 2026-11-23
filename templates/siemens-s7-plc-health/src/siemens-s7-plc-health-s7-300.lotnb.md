@@ -13,7 +13,7 @@ S7PLC01ReadTick (10 s) ─► …/<Kind>/read ─► Route S7PLC01PN reads DB880
                                                                      └─► S7PLC01Uns ─► acme/site01/Automation/PLC01/PN/<Leaf>
 Route: Seq every 5 s ─► S7PLC01Scan ─► CpuScanning (STOP seen from outside)
 Route: Life every 1 s ─► S7PLC01Echo ─► Echo/set ─► Route writes it back into the PLC (the health loop)
-S7PLC01Liveness (10 s) ─► DeviceStatus online | stale | offline, and _asset
+S7PLC01Liveness (10 s) ─► DeviceStatus online | stale | offline, _asset and _nameplate
 ```
 
 **Run order:** the Prerequisites → Python → Route → Storage → Actions; the Rule only with a Growth or Enterprise licence. The hardware-free path skips the
@@ -75,6 +75,7 @@ hardware cannot read the password again.
 | `siemens/site01/PLC01/PN/PerfHealth/Life` · `Echo` · `Echo/set` | the route · `S7PLC01Echo` | the health loop |
 | `acme/site01/Automation/PLC01/PN/<Leaf>` | the actions | retained five-key envelope |
 | `acme/site01/Automation/PLC01/PN/_asset` | `S7PLC01Liveness` | retained: model, order number, route, endpoint, every leaf |
+| `acme/site01/Automation/PLC01/_nameplate` | `S7PLC01Liveness` | retained, once per PLC: vendor, model, order number, firmware, family, simulated; nothing that locates the PLC, so it is the identity a bridge to a public broker may carry, where `_asset` may not |
 
 **The leaves**, each the envelope `value`, `timestamp` (the PLC's stamp of the newest record, of the fault or of the
 buffer entry for what the PLC records, the broker's time for what the broker derives), `datatype`, `status`, `units` on
@@ -83,6 +84,7 @@ numbers:
 | Leaf | Units | What |
 |---|---|---|
 | `CycleMin`, `CycleAvg`, `CycleMax` | ms | the newest one-second record |
+| `CycleMin60s`, `CycleAvg60s`, `CycleMax60s` | ms | the 60 s up to the newest record: a spike between two reads is kept |
 | `CommLoad` | % | `-1`, status `Bad`: an S7-300 has no communication-load figure for the program |
 | `OB80Events`, `OB82Events`, `OB86Events` | 1 | calls of each error OB since the boot |
 | `LastFault` | | the last fault an error OB recorded: OB, event class, fault id |
@@ -127,19 +129,22 @@ import time
 # The PLCs this broker reads: the only per-PLC configuration of the decoder, one example PLC per family (the S7-300
 # notebook reads PLC01, the S7-1500 notebook PLC02). paths: path -> (route, endpoint, hardware), the order the reads take
 # turns in; health_slots: DB_PerfHealth's slots this PLC uses, (path, offset), in the order the UNS action hands their
-# kept state over; read_s: the read tick of its LoT. An S7-300's second path (MPI through a gateway): add
+# kept state over; read_s: the read tick of its LoT; vendor and simulated: what _nameplate and the registration carry.
+# An S7-300's second path (MPI through a gateway): add
 # "MPI": ("S7PLC01MPI", "<gateway>:102", "<gateway>, MPI address 2") to paths and ("MPI", 8) to health_slots.
 PLCS = {
     "PLC01": {"plc_id": "acme-site01-plc01", "family": "s7-300", "read_s": 10,
               "paths": {"PN": ("S7PLC01PN", "192.168.1.10:102", "the CPU's own PN port")},
               "health_slots": (("PN", 26),),
               "model": "CPU 315-2 PN/DP", "order_no": "6ES7 315-2EH13-0AB0", "installed": "2026-11-01T00:00:00Z",
-              "area": "site01", "firmware": None, "description": "CPU 315-2 PN/DP, read over PN"},
+              "area": "site01", "firmware": None, "description": "CPU 315-2 PN/DP, read over PN",
+              "vendor": "Siemens", "simulated": False},
     "PLC02": {"plc_id": "acme-site01-plc02", "family": "s7-1500", "read_s": 10,
               "paths": {"PN": ("S7PLC02PN", "192.168.1.20:102", "the CPU's own PN port")},
               "health_slots": (("PN", 26),),
               "model": "CPU 1511-1 PN", "order_no": "6ES7 511-1AK02-0AB0", "installed": "2026-11-01T00:00:00Z",
-              "area": "site01", "firmware": "V2.6", "description": "CPU 1511-1 PN, FW V2.6, PN only (PUT/GET)"},
+              "area": "site01", "firmware": "V2.6", "description": "CPU 1511-1 PN, FW V2.6, PN only (PUT/GET)",
+              "vendor": "Siemens", "simulated": False},
 }
 KINDS = ("PerfMon", "PerfDiag", "PerfHealth")
 READ_SECONDS = 5
@@ -415,10 +420,17 @@ ONLINE_S = 20          # DeviceStatus online: a good read or heartbeat on that p
 OFFLINE_S = 90         # DeviceStatus offline beyond this; stale in between
 CORRUPT_HOLD_S = 300   # Health stays corrupt this long after BadEcho rose, so a one-off wrong value is seen
 ASSET_EVERY = 6        # _asset re-asserted on every 6th liveness visit of a path, once a minute
+# The window leaves (2026-11-23): a PerfMon read is every 30 s per path and its newest record is one second
+# of it, so a spike between two reads never reached the UNS. CycleMin60s/CycleAvg60s/CycleMax60s cover the WINDOW_S up to
+# the newest record: every second twice, so one missed read loses nothing. They are what the public page shows.
+WINDOW_S = 60
 LEAVES = {
     "CycleMin": ("ms", "number", 30, "PerfMon", "records[newest].cyc_min_ms"),
     "CycleAvg": ("ms", "number", 30, "PerfMon", "records[newest].cyc_avg_ms"),
     "CycleMax": ("ms", "number", 30, "PerfMon", "records[newest].cyc_max_ms"),
+    "CycleMin60s": ("ms", "number", 30, "PerfMon", "min of records.cyc_min_ms, the %d s up to the newest" % WINDOW_S),
+    "CycleAvg60s": ("ms", "number", 30, "PerfMon", "mean of records.cyc_avg_ms, the %d s up to the newest" % WINDOW_S),
+    "CycleMax60s": ("ms", "number", 30, "PerfMon", "max of records.cyc_max_ms, the %d s up to the newest" % WINDOW_S),
     "CommLoad": ("%", "number", 30, "PerfMon", "records[newest].comm_load_pct, -1 = not available (S7-300)"),
     "OB80Events": ("1", "number", 30, "PerfMon", "header.ob80_total"),
     "OB82Events": ("1", "number", 30, "PerfMon", "header.ob82_events"),
@@ -445,6 +457,15 @@ ALL_LEAVES = dict(LEAVES, **LEAVES_1500)
 # siemens/site01/<PLC>/<path>/Transition/decoded. The Overview's tiles then show the broker's own answer, the same as the
 # Hub, instead of deriving one from the stored reads with a 90 s margin (the first acceptance run, 2026-11-04).
 STATE_SIGNALS = ("CpuScanning", "DeviceStatus", "Health")
+# What may leave this broker for a public page (2026-11-23): the leaf names a bridge to it maps, one ADD MAPPING each, the
+# PLC and the path as '+', plus the per-PLC descriptor NAMEPLATE. Everything else stays: _asset (endpoints, routes, interface
+# hardware), _fleet/* (links to the local Grafana) and the raw plane siemens/<site>/#. A leaf is made public here and
+# nowhere else, and the bridge's mapping list is checked against this tuple.
+PUBLIC_LEAVES = ("CycleMin", "CycleAvg", "CycleMax", "CycleMin60s", "CycleAvg60s", "CycleMax60s", "CommLoad",
+                 "OB80Events", "OB82Events", "OB86Events", "OB83Events", "OB121Events", "OB122Events",
+                 "BootTime", "ClockSkew", "ReadDuration", "LastFault", "LastDiagEvent",
+                 "CpuScanning", "Health", "DeviceStatus")
+NAMEPLATE = "_nameplate"
 
 
 def leaves_of(family):
@@ -503,17 +524,18 @@ def _grade(row):
     return "good"
 
 
-def fleet(plc, via, device, scan, health, cyc_avg, cyc_max, boot, fault, kept, grafana="", now=None):
+def fleet(plc, via, device, scan, health, cyc_avg, cyc_max, boot, fault, kept, grafana="", plate="", now=None):
     """One PLC path's row merged into the kept fleet. Returns, each a finished string: the new state; the rows worst
     first (a JSON array for a table, every state with its colour mark); a summary (counts and the time, for value tiles);
     one status line, opening with its colour mark (a text component's colour is not applied by Hub 2.12.0, measured), and
-    its colour name; and the links to each PLC's page in Grafana (markdown), when grafana is a base URL."""
+    its colour name; and the links to each PLC's page in Grafana (markdown), when grafana is a base URL. plate is the PLC's
+    retained _nameplate: its vendor leads the row (2026-11-23), "-" until the first one arrives."""
     now = time.time() if now is None else float(now)
     rows = _load(kept)
     scanning, dev = _value(scan), _value(device) or "unknown"
     online = dev == "online"
     rows["%s/%s" % (plc, via)] = {
-        "plc": plc, "path": via, "device": dev,
+        "vendor": str(_load(plate).get("ManufacturerName") or "-"), "plc": plc, "path": via, "device": dev,
         "cpu": ("RUN" if scanning is True else ("not scanning" if scanning is False else "unknown")) if online else "unknown",
         "health": (_value(health) or "-") if online else "unknown",
         "cycle_avg_ms": _num(_value(cyc_avg)), "cycle_max_ms": _num(_value(cyc_max)),
@@ -541,7 +563,7 @@ def fleet(plc, via, device, scan, health, cyc_avg, cyc_max, boot, fault, kept, g
 
     shown = []
     for key, stored, row, grade in table:
-        shown.append({"state": MARK[grade], "plc": row["plc"], "path": row["path"], "cpu": mark("cpu", row["cpu"]),
+        shown.append({"state": MARK[grade], "vendor": row.get("vendor", "-"), "plc": row["plc"], "path": row["path"], "cpu": mark("cpu", row["cpu"]),
                       "health": mark("health", row["health"]), "device": mark("device", row["device"]),
                       "cycle_avg_ms": row["cycle_avg_ms"], "cycle_max_ms": row["cycle_max_ms"],
                       "boot_utc": row["boot"], "last_fault": row["last_fault"], "seen_utc": _hms(float(stored.get("at", 0)))})
@@ -696,6 +718,10 @@ def _stamp_s(stamp_date, stamp_time):
 
 
 def _envelope(leaf, value, at, status="Good"):
+    # No straight quote in a string value (2026-11-23): a store route puts the envelope into its SQL as '{value.json}', and
+    # one event text has one (0x4510, "STOP violation of the CPU's data range"). The typographic one reads the same.
+    if isinstance(value, str):
+        value = value.replace("'", "\u2019")
     units, datatype = ALL_LEAVES[leaf][0], ALL_LEAVES[leaf][1]
     env = {"value": value, "timestamp": _iso(at), "datatype": datatype, "status": status}
     if units is not None:
@@ -780,6 +806,11 @@ def uns_leaves(decoded, scanning, health_1, health_2, now=None):
             out["CycleMin"] = _envelope("CycleMin", round(last["cyc_min_ms"], 3), at)
             out["CycleAvg"] = _envelope("CycleAvg", round(last["cyc_avg_ms"], 3), at)
             out["CycleMax"] = _envelope("CycleMax", round(last["cyc_max_ms"], 3), at)
+            if at is not None:
+                window = [r for r in records if at - WINDOW_S < (_stamp_s(r["stamp_date"], r["stamp_time"]) or -1e18) <= at]
+                out["CycleMin60s"] = _envelope("CycleMin60s", round(min(r["cyc_min_ms"] for r in window), 3), at)
+                out["CycleAvg60s"] = _envelope("CycleAvg60s", round(sum(r["cyc_avg_ms"] for r in window) / len(window), 3), at)
+                out["CycleMax60s"] = _envelope("CycleMax60s", round(max(r["cyc_max_ms"] for r in window), 3), at)
             comm = round(last["comm_load_pct"], 2)
             out["CommLoad"] = _envelope("CommLoad", comm, at, "Good" if comm >= 0 else "Bad")
             for leaf, key in (("OB80Events", "ob80_total"), ("OB82Events", "ob82_events"), ("OB86Events", "ob86_events")):
@@ -880,6 +911,19 @@ def _asset(via, plc="PLC01"):
     return json.dumps(doc, separators=(",", ":"))
 
 
+def nameplate(plc="PLC01", now=None):
+    """The PLC's publishable identity, retained at <root>/<PLC>/_nameplate with _asset's cadence (2026-11-23): the
+    product as the IDTA Digital Nameplate names it, the family and whether it is a simulator. Nothing that locates it:
+    no endpoint, no area, no internal plc_id (those are _asset's and the historian's). This is what may leave the node."""
+    now = time.time() if now is None else float(now)
+    cfg = _plc(plc)
+    doc = {"schemaVersion": 1, "deviceTag": plc or "PLC01", "ManufacturerName": cfg.get("vendor"),
+           "ManufacturerProductDesignation": cfg["model"], "ProductArticleNumberOfManufacturer": cfg["order_no"],
+           "FirmwareVersion": cfg.get("firmware"), "Family": cfg["family"], "Simulated": bool(cfg.get("simulated")),
+           "timestamp": _iso(now)}
+    return json.dumps(doc, separators=(",", ":"))
+
+
 def registration(_tick, plc="PLC01", now=None):
     """The PLC as the historian's registry holds it, for plc_ingest() (kind "Register"), once a minute with _asset's
     cadence: {"reg": <message as JSON text>} when due, else {"reg": null}, so the LoT action publishes only then. The row is
@@ -891,7 +935,8 @@ def registration(_tick, plc="PLC01", now=None):
     cfg = _plc(plc)
     msg = {"plc_id": cfg["plc_id"], "via": list(cfg["paths"])[0], "kind": "Register", "family": cfg["family"],
            "model": cfg["model"], "order_no": cfg["order_no"], "paths": list(cfg["paths"]), "area": cfg.get("area"),
-           "firmware": cfg.get("firmware"), "description": cfg.get("description"), "clock_zone": "UTC"}
+           "firmware": cfg.get("firmware"), "description": cfg.get("description"), "clock_zone": "UTC",
+           "vendor": cfg.get("vendor"), "simulated": bool(cfg.get("simulated"))}
     return json.dumps({"reg": json.dumps(msg, separators=(",", ":"))})
 
 
@@ -912,6 +957,7 @@ def liveness(via, last_ok, status, now=None, plc="PLC01"):
                "transition": transition(via, "DeviceStatus", value, before.get("value"), now, _plc(plc)["plc_id"])}
     if int(now / (2 * READ_SECONDS)) % ASSET_EVERY == 0:
         out["asset"] = _asset(via, plc)
+        out["nameplate"] = nameplate(plc, now)
     return json.dumps(out)
 
 
@@ -1917,6 +1963,7 @@ ON EVERY 10 SECONDS DO
         PUBLISH TOPIC "siemens/site01/PLC01/" + {via} + "/Transition/decoded" WITH (GET JSON "transition" IN {live} AS STRING)
     IF (GET JSON "asset" IN {live} AS STRING) != "null" THEN
         PUBLISH TOPIC "acme/site01/Automation/PLC01/" + {via} + "/_asset" WITH (GET JSON "asset" IN {live} AS STRING) RETAIN QOS1
+        PUBLISH TOPIC "acme/site01/Automation/PLC01/_nameplate" WITH (GET JSON "nameplate" IN {live} AS STRING) RETAIN QOS1
     CALL PYTHON "S7PerfDecode.registration"
         WITH ("tick", "PLC01")
         RETURN AS {reg}
@@ -1959,6 +2006,10 @@ ON TOPIC "siemens/site01/PLC01/+/+/decoded" DO
         PUBLISH TOPIC {base} + "/OB86Events" WITH (GET JSON "OB86Events" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/BootTime" WITH (GET JSON "BootTime" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/ClockSkew" WITH (GET JSON "ClockSkew" IN {leaves} AS STRING) RETAIN QOS1
+    IF (GET JSON "CycleMax60s" IN {leaves} AS STRING) != "null" THEN
+        PUBLISH TOPIC {base} + "/CycleMin60s" WITH (GET JSON "CycleMin60s" IN {leaves} AS STRING) RETAIN QOS1
+        PUBLISH TOPIC {base} + "/CycleAvg60s" WITH (GET JSON "CycleAvg60s" IN {leaves} AS STRING) RETAIN QOS1
+        PUBLISH TOPIC {base} + "/CycleMax60s" WITH (GET JSON "CycleMax60s" IN {leaves} AS STRING) RETAIN QOS1
     IF (GET JSON "ReadDuration" IN {leaves} AS STRING) != "null" THEN
         PUBLISH TOPIC {base} + "/ReadDuration" WITH (GET JSON "ReadDuration" IN {leaves} AS STRING) RETAIN QOS1
     IF (GET JSON "LastFault" IN {leaves} AS STRING) != "null" THEN

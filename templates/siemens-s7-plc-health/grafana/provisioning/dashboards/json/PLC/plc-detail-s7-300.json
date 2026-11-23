@@ -610,7 +610,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "What this PLC is. Model, family, area, the paths it is read over and the watchdog (its maximum cycle time) from plc_registry and plc_model. From the newest DB_PerfDiag read (OB1 copies it once per boot): order number (SZL 0x0111 index 1), firmware (0x0111 index 7, decoded by plc_firmware(); the raw hex if the record has another shape), serial number (0x011C index 5) and station name (0x011C index 1).",
+      "description": "What this PLC is. Vendor (the OEM), model, family, area, the paths it is read over and the watchdog (its maximum cycle time) from plc_registry and plc_model. From the newest DB_PerfDiag read (OB1 copies it once per boot): order number (SZL 0x0111 index 1), firmware (0x0111 index 7, decoded by plc_firmware(); the raw hex if the record has another shape), serial number (0x011C index 5) and station name (0x011C index 1).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -683,7 +683,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT r.model AS \"model\", coalesce(r.family, m.family) AS \"family\", r.area AS \"area\", array_to_string(r.paths, ' + ') AS \"paths\", coalesce(s.order_no, r.order_no) AS \"order number\", plc_firmware_of(r.plc_id) AS \"firmware\", plc_watchdog_ms('$plc') AS \"watchdog\", s.serial AS \"serial\", s.station AS \"station\" FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN LATERAL (SELECT * FROM plc_diag_state d WHERE d.plc_id = r.plc_id AND d.order_no IS NOT NULL AND d.ts > now() - interval '30 days' ORDER BY d.ts DESC LIMIT 1) s ON true WHERE r.plc_id = '$plc'",
+          "rawSql": "SELECT coalesce(m.vendor, '(unknown)') AS \"vendor\", r.model AS \"model\", coalesce(r.family, m.family) AS \"family\", r.area AS \"area\", array_to_string(r.paths, ' + ') AS \"paths\", coalesce(s.order_no, r.order_no) AS \"order number\", plc_firmware_of(r.plc_id) AS \"firmware\", plc_watchdog_ms('$plc') AS \"watchdog\", s.serial AS \"serial\", s.station AS \"station\" FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN LATERAL (SELECT * FROM plc_diag_state d WHERE d.plc_id = r.plc_id AND d.order_no IS NOT NULL AND d.ts > now() - interval '30 days' ORDER BY d.ts DESC LIMIT 1) s ON true WHERE r.plc_id = '$plc'",
           "refId": "A"
         }
       ],

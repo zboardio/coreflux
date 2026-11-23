@@ -610,7 +610,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "What this PLC is: model, family, area, the paths it is read over, order number, firmware and watchdog (its maximum cycle time), from plc_registry and plc_model. The kit reads no identity on this family yet (an S7-1500 on FW V2.6 has no Get_IM_Data; I&M0 is reserved in DB_PerfDiag): these are the registry's.",
+      "description": "What this PLC is: vendor (the OEM), model, family, area, the paths it is read over, order number, firmware and watchdog (its maximum cycle time), from plc_registry and plc_model. The kit reads no identity on this family yet (an S7-1500 on FW V2.6 has no Get_IM_Data; I&M0 is reserved in DB_PerfDiag): these are the registry's.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -683,7 +683,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT r.model AS \"model\", coalesce(r.family, m.family) AS \"family\", r.area AS \"area\", array_to_string(r.paths, ' + ') AS \"paths\", r.order_no AS \"order number\", plc_firmware_of(r.plc_id) AS \"firmware\", plc_watchdog_ms('$plc') AS \"watchdog\" FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE r.plc_id = '$plc'",
+          "rawSql": "SELECT coalesce(m.vendor, '(unknown)') AS \"vendor\", r.model AS \"model\", coalesce(r.family, m.family) AS \"family\", r.area AS \"area\", array_to_string(r.paths, ' + ') AS \"paths\", r.order_no AS \"order number\", plc_firmware_of(r.plc_id) AS \"firmware\", plc_watchdog_ms('$plc') AS \"watchdog\" FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE r.plc_id = '$plc'",
           "refId": "A"
         }
       ],
