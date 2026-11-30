@@ -75,7 +75,7 @@ hardware cannot read the password again.
 | `siemens/site01/PLC01/PN/PerfHealth/Life` · `Echo` · `Echo/set` | the route · `S7PLC01Echo` | the health loop |
 | `acme/site01/Automation/PLC01/PN/<Leaf>` | the actions | retained five-key envelope |
 | `acme/site01/Automation/PLC01/PN/_asset` | `S7PLC01Liveness` | retained: model, order number, route, endpoint, every leaf |
-| `acme/site01/Automation/PLC01/_nameplate` | `S7PLC01Liveness` | retained, once per PLC: vendor, model, order number, firmware, family, simulated; nothing that locates the PLC, so it is the identity a bridge to a public broker may carry, where `_asset` may not |
+| `acme/site01/Automation/PLC01/_nameplate` | `S7PLC01Liveness` | retained, once per PLC: vendor, model, order number, firmware (as the CPU reports it), family, simulated; nothing that locates the PLC, so it is the identity a bridge to a public broker may carry, where `_asset` may not |
 
 **The leaves**, each the envelope `value`, `timestamp` (the PLC's stamp of the newest record, of the fault or of the
 buffer entry for what the PLC records, the broker's time for what the broker derives), `datatype`, `status`, `units` on
@@ -202,6 +202,27 @@ def _raw_bytes(doc):
 
 def _text(raw):
     return raw.split(b"\x00")[0].decode("ascii", "replace").strip().replace("'", "")
+
+
+def firmware_of(firmware_hex):
+    """The firmware an S7-300 reports, from DB_PerfDiag.IdFirmware (firmware_hex): the 28-byte SZL 0x0111 index 7 record,
+    whose bytes 24-27 are Ausbg 'V' + the major and Ausbe the minor and the patch (00 07 ... 56 02 06 07 = V2.6.7, the CPU
+    315-2 PN/DP of the bench; TIA's diagnostics say "V 2.6.7"). The twin of the historian's plc_firmware(): None when the
+    record is not that shape."""
+    try:
+        rec = bytes.fromhex(firmware_hex)
+    except (TypeError, ValueError):
+        return None
+    if len(rec) != 28 or rec[24] != 0x56:
+        return None
+    return "V%d.%d.%d" % (rec[25], rec[26], rec[27])
+
+
+def _reported(firmware):
+    """A firmware as the broker kept it (KEEP/GET TOPIC: maybe empty, the string null, or quoted), else None."""
+    text = str(firmware or "").strip().strip('"')
+    parts = text[1:].split(".") if text.startswith("V") else []
+    return text if len(parts) == 3 and all(x.isdigit() and len(x) <= 3 for x in parts) else None
 
 
 def _valid_stamp(stamp_date, stamp_time):
@@ -824,6 +845,9 @@ def uns_leaves(decoded, scanning, health_1, health_2, now=None):
     elif kind == "PerfDiag" and msg.get("layout") == 2:
         _diag_leaves_l2(msg, out, now, cfg["family"])
     elif kind == "PerfDiag":
+        firmware = firmware_of(msg.get("firmware_hex"))
+        if firmware:   # not a leaf: S7PLC01Uns keeps it, S7PLC01Liveness puts it into the _nameplate (2026-11-30)
+            out["firmware"] = firmware
         fault = msg.get("fault", {})
         at = _stamp_s(fault.get("date", 0), fault.get("time", 0))
         if fault.get("count", 0) > 0 and at is not None:
@@ -911,15 +935,17 @@ def _asset(via, plc="PLC01"):
     return json.dumps(doc, separators=(",", ":"))
 
 
-def nameplate(plc="PLC01", now=None):
+def nameplate(plc="PLC01", now=None, reported=None):
     """The PLC's publishable identity, retained at <root>/<PLC>/_nameplate with _asset's cadence (2026-11-23): the
     product as the IDTA Digital Nameplate names it, the family and whether it is a simulator. Nothing that locates it:
-    no endpoint, no area, no internal plc_id (those are _asset's and the historian's). This is what may leave the node."""
+    no endpoint, no area, no internal plc_id (those are _asset's and the historian's). This is what may leave the node.
+    FirmwareVersion: what the CPU reports (reported, an S7-300's firmware_of(), as its LoT kept it), else as configured
+    in PLCS, as the historian's plc_firmware_of() decides (2026-11-30: PLC01 read "(unknown)" on the public page)."""
     now = time.time() if now is None else float(now)
     cfg = _plc(plc)
     doc = {"schemaVersion": 1, "deviceTag": plc or "PLC01", "ManufacturerName": cfg.get("vendor"),
            "ManufacturerProductDesignation": cfg["model"], "ProductArticleNumberOfManufacturer": cfg["order_no"],
-           "FirmwareVersion": cfg.get("firmware"), "Family": cfg["family"], "Simulated": bool(cfg.get("simulated")),
+           "FirmwareVersion": _reported(reported) or cfg.get("firmware"), "Family": cfg["family"], "Simulated": bool(cfg.get("simulated")),
            "timestamp": _iso(now)}
     return json.dumps(doc, separators=(",", ":"))
 
@@ -940,7 +966,7 @@ def registration(_tick, plc="PLC01", now=None):
     return json.dumps({"reg": json.dumps(msg, separators=(",", ":"))})
 
 
-def liveness(via, last_ok, status, now=None, plc="PLC01"):
+def liveness(via, last_ok, status, now=None, plc="PLC01", firmware=None):
     """DeviceStatus of one path from the age of its last good read or heartbeat. Its timestamp is the transition
     time, so it is kept from the retained envelope while the value holds. _asset rides along once a minute."""
     now = time.time() if now is None else float(now)
@@ -957,13 +983,19 @@ def liveness(via, last_ok, status, now=None, plc="PLC01"):
                "transition": transition(via, "DeviceStatus", value, before.get("value"), now, _plc(plc)["plc_id"])}
     if int(now / (2 * READ_SECONDS)) % ASSET_EVERY == 0:
         out["asset"] = _asset(via, plc)
-        out["nameplate"] = nameplate(plc, now)
+        out["nameplate"] = nameplate(plc, now, firmware)
     return json.dumps(out)
 
 
 def liveness_for(via, last_ok, status, plc):
     """liveness() for the named PLC, as a LoT action calls it (the trailing plc, no clock argument)."""
     return liveness(via, last_ok, status, None, plc)
+
+
+def liveness_reported(via, last_ok, status, firmware, plc):
+    """liveness() for a PLC that reports its own firmware (an S7-300: uns_leaves' "firmware", kept by its UNS action),
+    so its _nameplate carries what the CPU runs; empty or "null" = not reported yet, PLCS's firmware then."""
+    return liveness(via, last_ok, status, None, plc, firmware)
 
 
 # ---- BEGIN GENERATED from sql/s7_event_text.csv: never edit by hand ----
@@ -1937,15 +1969,18 @@ ON TOPIC "siemens/site01/PLC01/+/PerfMon/Seq" DO
 
 **`DeviceStatus` per path**, by the age of the last good read or `Seq` heartbeat on it: `online` up to 20 s, `stale`
 up to 90 s, `offline` beyond. Its timestamp is the time of the change. The retained `_asset` (model, order number,
-route, endpoint and every leaf) is re-asserted once a minute. With two paths it visits one per run, in turn.
+route, endpoint and every leaf) is re-asserted once a minute, and with it the `_nameplate`, whose firmware is what the
+CPU reports in each `DB_PerfDiag` read (SZL `0x0111` index 7, kept by `S7PLC01Uns`); until the first such read, `PLCS`'s.
+With two paths it visits one per run, in turn.
 
 Once a minute it also **registers the PLC** in the historian: `S7PerfDecode.registration` returns the PLC as the
 decoder's `PLCS` declares it (family, model, order number, paths, area, firmware), and the store route hands it to
 `plc_ingest()`, which adds the `plc_registry` row (and the model) only when missing. A new PLC of a known family is its
 LoT and its `PLCS` entry: nothing to change in the database.
 
-**Reads:** the kept `…/lastOk`, the retained `DeviceStatus`. **Writes:** `acme/site01/Automation/PLC01/<path>/DeviceStatus`
-and `_asset` (retained), `…/Transition/decoded`, `…/Register/decoded`.
+**Reads:** the kept `…/lastOk` and `…/firmware`, the retained `DeviceStatus`. **Writes:**
+`acme/site01/Automation/PLC01/<path>/DeviceStatus`, `_asset` and `_nameplate` (retained), `…/Transition/decoded`,
+`…/Register/decoded`.
 
 ```lot
 DEFINE ACTION S7PLC01Liveness
@@ -1955,8 +1990,9 @@ ON EVERY 10 SECONDS DO
         RETURN AS {via}
     SET "lastOk" WITH (GET TOPIC "siemens/site01/PLC01/" + {via} + "/lastOk")
     SET "before" WITH (GET TOPIC "acme/site01/Automation/PLC01/" + {via} + "/DeviceStatus")
-    CALL PYTHON "S7PerfDecode.liveness_for"
-        WITH ({via}, {lastOk}, {before}, "PLC01")
+    SET "firmware" WITH (GET TOPIC "siemens/site01/PLC01/firmware")
+    CALL PYTHON "S7PerfDecode.liveness_reported"
+        WITH ({via}, {lastOk}, {before}, {firmware}, "PLC01")
         RETURN AS {live}
     PUBLISH TOPIC "acme/site01/Automation/PLC01/" + {via} + "/DeviceStatus" WITH (GET JSON "DeviceStatus" IN {live} AS STRING) RETAIN QOS1
     IF (GET JSON "transition" IN {live} AS STRING) != "null" THEN
@@ -1981,7 +2017,8 @@ for 300 s after `BadEcho` rose, `stalled` while the PLC reports no confirmation,
 goes to the historian. The MPI branch stays silent until a second path is added.
 
 **Reads:** `siemens/site01/PLC01/+/+/decoded`, the retained `CpuScanning`, the kept health state. **Writes:** the leaves
-under `acme/site01/Automation/PLC01/<path>/`, the kept `…/lastOk` and `…/PerfHealth/unsState`, `…/Transition/decoded`.
+under `acme/site01/Automation/PLC01/<path>/`, the kept `…/lastOk`, `…/PerfHealth/unsState` and `…/firmware` (what the CPU
+reports, for the `_nameplate`), `…/Transition/decoded`.
 
 ```lot
 DEFINE ACTION S7PLC01Uns
@@ -1996,6 +2033,8 @@ ON TOPIC "siemens/site01/PLC01/+/+/decoded" DO
         RETURN AS {leaves}
     IF (GET JSON "lastOk" IN {leaves} AS STRING) != "null" THEN
         KEEP TOPIC "siemens/site01/PLC01/" + {via} + "/lastOk" WITH (GET JSON "lastOk" IN {leaves} AS STRING)
+    IF (GET JSON "firmware" IN {leaves} AS STRING) != "null" THEN
+        KEEP TOPIC "siemens/site01/PLC01/firmware" WITH (GET JSON "firmware" IN {leaves} AS STRING)
     IF (GET JSON "CycleMin" IN {leaves} AS STRING) != "null" THEN
         PUBLISH TOPIC {base} + "/CycleMin" WITH (GET JSON "CycleMin" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/CycleAvg" WITH (GET JSON "CycleAvg" IN {leaves} AS STRING) RETAIN QOS1

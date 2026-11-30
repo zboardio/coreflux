@@ -202,6 +202,27 @@ def _text(raw):
     return raw.split(b"\x00")[0].decode("ascii", "replace").strip().replace("'", "")
 
 
+def firmware_of(firmware_hex):
+    """The firmware an S7-300 reports, from DB_PerfDiag.IdFirmware (firmware_hex): the 28-byte SZL 0x0111 index 7 record,
+    whose bytes 24-27 are Ausbg 'V' + the major and Ausbe the minor and the patch (00 07 ... 56 02 06 07 = V2.6.7, the CPU
+    315-2 PN/DP of the bench; TIA's diagnostics say "V 2.6.7"). The twin of the historian's plc_firmware(): None when the
+    record is not that shape."""
+    try:
+        rec = bytes.fromhex(firmware_hex)
+    except (TypeError, ValueError):
+        return None
+    if len(rec) != 28 or rec[24] != 0x56:
+        return None
+    return "V%d.%d.%d" % (rec[25], rec[26], rec[27])
+
+
+def _reported(firmware):
+    """A firmware as the broker kept it (KEEP/GET TOPIC: maybe empty, the string null, or quoted), else None."""
+    text = str(firmware or "").strip().strip('"')
+    parts = text[1:].split(".") if text.startswith("V") else []
+    return text if len(parts) == 3 and all(x.isdigit() and len(x) <= 3 for x in parts) else None
+
+
 def _valid_stamp(stamp_date, stamp_time):
     month, day = int(stamp_date / 100) % 100, stamp_date % 100
     hour, minute = int(stamp_time / 10000000), int(stamp_time / 100000) % 100
@@ -822,6 +843,9 @@ def uns_leaves(decoded, scanning, health_1, health_2, now=None):
     elif kind == "PerfDiag" and msg.get("layout") == 2:
         _diag_leaves_l2(msg, out, now, cfg["family"])
     elif kind == "PerfDiag":
+        firmware = firmware_of(msg.get("firmware_hex"))
+        if firmware:   # not a leaf: S7PLC01Uns keeps it, S7PLC01Liveness puts it into the _nameplate (2026-11-30)
+            out["firmware"] = firmware
         fault = msg.get("fault", {})
         at = _stamp_s(fault.get("date", 0), fault.get("time", 0))
         if fault.get("count", 0) > 0 and at is not None:
@@ -909,15 +933,17 @@ def _asset(via, plc="PLC01"):
     return json.dumps(doc, separators=(",", ":"))
 
 
-def nameplate(plc="PLC01", now=None):
+def nameplate(plc="PLC01", now=None, reported=None):
     """The PLC's publishable identity, retained at <root>/<PLC>/_nameplate with _asset's cadence (2026-11-23): the
     product as the IDTA Digital Nameplate names it, the family and whether it is a simulator. Nothing that locates it:
-    no endpoint, no area, no internal plc_id (those are _asset's and the historian's). This is what may leave the node."""
+    no endpoint, no area, no internal plc_id (those are _asset's and the historian's). This is what may leave the node.
+    FirmwareVersion: what the CPU reports (reported, an S7-300's firmware_of(), as its LoT kept it), else as configured
+    in PLCS, as the historian's plc_firmware_of() decides (2026-11-30: PLC01 read "(unknown)" on the public page)."""
     now = time.time() if now is None else float(now)
     cfg = _plc(plc)
     doc = {"schemaVersion": 1, "deviceTag": plc or "PLC01", "ManufacturerName": cfg.get("vendor"),
            "ManufacturerProductDesignation": cfg["model"], "ProductArticleNumberOfManufacturer": cfg["order_no"],
-           "FirmwareVersion": cfg.get("firmware"), "Family": cfg["family"], "Simulated": bool(cfg.get("simulated")),
+           "FirmwareVersion": _reported(reported) or cfg.get("firmware"), "Family": cfg["family"], "Simulated": bool(cfg.get("simulated")),
            "timestamp": _iso(now)}
     return json.dumps(doc, separators=(",", ":"))
 
@@ -938,7 +964,7 @@ def registration(_tick, plc="PLC01", now=None):
     return json.dumps({"reg": json.dumps(msg, separators=(",", ":"))})
 
 
-def liveness(via, last_ok, status, now=None, plc="PLC01"):
+def liveness(via, last_ok, status, now=None, plc="PLC01", firmware=None):
     """DeviceStatus of one path from the age of its last good read or heartbeat. Its timestamp is the transition
     time, so it is kept from the retained envelope while the value holds. _asset rides along once a minute."""
     now = time.time() if now is None else float(now)
@@ -955,13 +981,19 @@ def liveness(via, last_ok, status, now=None, plc="PLC01"):
                "transition": transition(via, "DeviceStatus", value, before.get("value"), now, _plc(plc)["plc_id"])}
     if int(now / (2 * READ_SECONDS)) % ASSET_EVERY == 0:
         out["asset"] = _asset(via, plc)
-        out["nameplate"] = nameplate(plc, now)
+        out["nameplate"] = nameplate(plc, now, firmware)
     return json.dumps(out)
 
 
 def liveness_for(via, last_ok, status, plc):
     """liveness() for the named PLC, as a LoT action calls it (the trailing plc, no clock argument)."""
     return liveness(via, last_ok, status, None, plc)
+
+
+def liveness_reported(via, last_ok, status, firmware, plc):
+    """liveness() for a PLC that reports its own firmware (an S7-300: uns_leaves' "firmware", kept by its UNS action),
+    so its _nameplate carries what the CPU runs; empty or "null" = not reported yet, PLCS's firmware then."""
+    return liveness(via, last_ok, status, None, plc, firmware)
 
 
 # ---- BEGIN GENERATED from sql/s7_event_text.csv: never edit by hand ----
