@@ -21,12 +21,14 @@ so the Content is self-contained about the template; the rest of this folder is 
 ## Summary
 
 Battery-powered Zigbee sensors (temperature, humidity, motion, door contact, water leak) go into a **Unified Namespace** on your Coreflux broker, with no vendor cloud and no hub appliance. A Sonoff USB coordinator and Zigbee2MQTT own the radio. This template turns Z2M's device-shaped feed into position-shaped UNS leaves: one topic per measurement under `acme/site01/<Area>/<Position>/<Leaf>`, each the same five-key envelope, addressed by where it is measured, not by which device happens to sit there.
+The coordinator is a Sonoff USB dongle, and the simulator and the verification use the payloads of the SONOFF SNZB-02, SNZB-03 and SNZB-04 sensors, but the mapper reads Zigbee2MQTT's key names, never a model or a manufacturer. Any Zigbee device that Zigbee2MQTT supports is added in the same three steps: pair it, name it, add one line to the device map. Devices of other brands follow from that design; they are not part of the verification.
 It is the pattern we run on a small edge gateway, generalised. It carries the decisions that are expensive to change later (network key, channel, base topic), the Z2M settings that make a UNS honest, and a liveness chain that still tells the truth when Z2M itself dies.
 LoT only: no Python, no Routes. Z2M connects to the broker as an ordinary MQTT client with its own account.
 
 ## Key features
 
 - **Position-based UNS:** leaves are addressed by where they measure; one map action is the only place that knows which device sits where, so replacing a sensor keeps every consumer's subscription and history.
+- **Any brand of device:** the mapper matches Zigbee2MQTT's key names, not models. A device that reports only the ten mapped keys needs one map line; any other key needs one more block in the mapper.
 - **Honest timestamps:** every leaf carries the device's own `last_seen`, stamped only onto the attributes that message contains.
 - **Units owned by the leaf:** Z2M's millivolts become volts; booleans stay JSON booleans.
 - **Nothing is dropped:** a freshly paired device that is not mapped yet appears on `ingest/zigbee2mqtt/unmapped/<friendly>`.
@@ -242,7 +244,7 @@ Rewriting `configuration.yaml` with new keys while the other three still hold th
 ## How to customize
 
 1. **UNS root and positions:** edit the right-hand side of each `ZigbeeDeviceMap` line. The mapper writes wherever the map points; nothing else changes.
-2. **Another sensor type:** copy one key block in `ZigbeeToUns`, raw key → leaf and unit. Check the device's page on zigbee2mqtt.io for the exact key and unit, and convert to the unit the leaf should own.
+2. **Another device, of any brand:** pair it, name it in the Z2M frontend and add its `ZigbeeDeviceMap` line. The mapper matches Z2M's key names, not models, so a device that reports only the ten mapped keys needs nothing else. For any other key, such as `illuminance` or `co2`, copy one key block in `ZigbeeToUns`, raw key → leaf and unit; until then that key is not published. Check the device's page on zigbee2mqtt.io for the exact key and unit, and convert to the unit the leaf should own. `voltage` is read as a battery's millivolts: a mains device that reports `voltage` in volts needs that block adapted first.
 3. **A second Z2M instance** for another radio or building: give it its own `base_topic` and account, and copy the mapper with that topic and its own map prefix.
 4. **Actuators** such as plugs and valves: map a UNS `…/set` topic back to `zigbee2mqtt/<friendly>/set` in an action with `PUBLISH TOPIC`, because an action's `PUBLISH MODEL` is subject to the raw-plane Rule.
 

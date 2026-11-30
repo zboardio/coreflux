@@ -8,6 +8,14 @@ coordinator and [Zigbee2MQTT](https://www.zigbee2mqtt.io) own the radio. The bro
 device-shaped feed into position-shaped UNS leaves: one topic per measurement, each with the same
 five-key envelope, addressed by *where it is measured*, not by which device happens to sit there.
 
+**Not tied to one brand of device.** The coordinator is a Sonoff USB dongle, and the simulator and the
+verification run use the payloads of the SONOFF SNZB-02, SNZB-03 and SNZB-04 sensors. The mapper
+itself reads Zigbee2MQTT's key names (`temperature`, `contact`, …), never a model or a manufacturer,
+so any Zigbee device that Zigbee2MQTT supports is added in the same three steps: pair it, name it, add
+one `ZigbeeDeviceMap` line. Devices of other brands follow from that design; they are not part of the
+verification run. A key outside the ten mapped ones needs one more block in the mapper
+(*Adapting this template*).
+
 It is the pattern we run on a small edge gateway, generalised: the decisions that are expensive to change
 later (network key, channel, base topic), the Z2M settings that make a UNS honest (`retain`,
 `last_seen`, `cache_state`), and a liveness chain that still tells the truth when Z2M itself dies.
@@ -218,9 +226,13 @@ you set `frontend.auth_token`; keep it on localhost or behind your access layer.
 
 1. **UNS root and positions**: edit the right-hand side of each `ZigbeeDeviceMap` line. The
    mapper writes wherever the map points; no other change.
-2. **Another sensor type**: copy one key block in `ZigbeeToUns` (raw key → leaf, unit). Check the
-   device's page on zigbee2mqtt.io for the exact key and unit, and convert to the unit the leaf
-   should own.
+2. **Another device, of any brand**: pair it, name it in the Z2M frontend, add its `ZigbeeDeviceMap`
+   line. The mapper matches Z2M's key names, not models, so a device that reports only the ten mapped
+   keys needs nothing else. For any other key (`illuminance`, `co2`, …) copy one key block in
+   `ZigbeeToUns` (raw key → leaf, unit); until then that key is not published. Check the device's page
+   on zigbee2mqtt.io for the exact key and unit, and convert to the unit the leaf should own.
+   `voltage` is read as a battery's millivolts: a mains device that reports `voltage` in volts needs
+   that block adapted first.
 3. **A second Z2M instance** (another radio, another building): give it its own `base_topic` and
    account, and copy the mapper with that topic and its own map prefix.
 4. **Actuators** (plugs, valves): map a UNS `…/set` topic back to `zigbee2mqtt/<friendly>/set` in an
