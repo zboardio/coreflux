@@ -6,8 +6,8 @@ so the Content is self-contained about the template; the rest of this folder is 
 
 | Field | Limit | Value |
 |---|---|---|
-| Title * | ≤ 75 | Zigbee2MQTT + Sonoff USB dongle to a clean UNS |
-| Short description * | ≤ 100 | Zigbee2MQTT sensors from a Sonoff USB dongle into a position-based UNS, with liveness and rules. |
+| Title * | ≤ 75 | Zigbee2MQTT + SONOFF USB dongle to a clean UNS |
+| Short description * | ≤ 100 | Zigbee2MQTT sensors from a SONOFF USB dongle into a position-based UNS, with liveness and rules. |
 | Content | Markdown | the `## Content` section below |
 | Category | one | IoT & Connected Devices |
 | Broker version * | one | 2.14.3 |
@@ -20,8 +20,8 @@ so the Content is self-contained about the template; the rest of this folder is 
 
 ## Summary
 
-Battery-powered Zigbee sensors (temperature, humidity, motion, door contact, water leak) go into a **Unified Namespace** on your Coreflux broker, with no vendor cloud and no hub appliance. A Sonoff USB coordinator and Zigbee2MQTT own the radio. This template turns Z2M's device-shaped feed into position-shaped UNS leaves: one topic per measurement under `acme/site01/<Area>/<Position>/<Leaf>`, each the same five-key envelope, addressed by where it is measured, not by which device happens to sit there.
-The coordinator is a Sonoff USB dongle, and the simulator and the verification use the payloads of the SONOFF SNZB-02, SNZB-03 and SNZB-04 sensors, but the mapper reads Zigbee2MQTT's key names, never a model or a manufacturer. Any Zigbee device that Zigbee2MQTT supports is added in the same three steps: pair it, name it, add one line to the device map. Devices of other brands follow from that design; they are not part of the verification.
+Battery-powered Zigbee sensors (temperature, humidity, motion, door contact, water leak) go into a **Unified Namespace** on your Coreflux Broker, with no vendor cloud and no hub appliance. A SONOFF USB coordinator and Zigbee2MQTT own the radio. This template turns Z2M's device-shaped feed into position-shaped UNS leaves: one topic per measurement under `acme/site01/<Area>/<Position>/<Leaf>`, each the same five-key envelope, addressed by where it is measured, not by which device happens to sit there.
+The coordinator is a SONOFF USB dongle, and the simulator and the verification use the payloads of the SONOFF SNZB-02, SNZB-03 and SNZB-04 sensors, but the mapper reads Zigbee2MQTT's key names, never a model or a manufacturer. Any Zigbee device that Zigbee2MQTT supports is added in the same three steps: pair it, name it, add one line to the device map. Devices of other brands follow from that design; they are not part of the verification.
 It is the pattern we run on a small edge gateway, generalised. It carries the decisions that are expensive to change later (network key, channel, base topic), the Z2M settings that make a UNS honest, and a liveness chain that still tells the truth when Z2M itself dies.
 LoT only: no Python, no Routes. Z2M connects to the broker as an ordinary MQTT client with its own account.
 
@@ -73,12 +73,12 @@ Three chains, each a few actions:
 - `zigbee2mqtt-sonoff-uns.lotnb`, for every deployment: three Models, the device map, the mapper, the liveness chain, pairing, and five Rules.
 - `zigbee2mqtt-sonoff-uns-simulator.lotnb`, for running without hardware: two SNZB-02 temperature and humidity sensors, an SNZB-03 motion sensor, an SNZB-04 door contact and one paired but unnamed device, with Z2M's exact payloads on Z2M's topics. Never run it next to a real Z2M that uses the same friendly names.
 
-**Verified on 2.14.3**
+**Verified on 2.14.3 and 2.22**
 Every cell of both notebooks deployed on a fresh broker (21 cells), 23 checks passed, no runtime error in the broker log. The checks cover the envelope and its ISO timestamp, mV → V, the device's `last_seen` as the leaf time, booleans, no leaf for an attribute the device did not report, the unmapped topic, availability in both the 2.x and the pre-2.0 form, the broker's session view, the pairing request, and the Rules with real accounts: applications cannot read or forge the raw plane or open the network, Z2M cannot write into the UNS, and the mapper still flows under the Rules.
 
 ## Prerequisites
 
-- Coreflux broker **2.14.2 or newer**, and the Hub. The template uses the `ON CONNECT` and `ON DISCONNECT` triggers and the banded Rule priorities of 2.14.2.
+- Coreflux Broker **2.14.2 or newer**, and the Hub. The template uses the `ON CONNECT` and `ON DISCONNECT` triggers and the banded Rule priorities of 2.14.2.
 - **Anonymous login off**, and the default `root` password changed before anything else.
 - A broker account `zigbee2mqtt` with its own password, for Z2M. Never root.
 - Zigbee2MQTT 2.x and a Sonoff Zigbee USB coordinator: ZBDongle-P, ZBDongle-E, Dongle Plus MG24, Dongle Max or Dongle Lite. Or nothing at all for the simulator.
