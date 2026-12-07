@@ -2119,6 +2119,94 @@ ON TOPIC "siemens/site01/PLC02/+/+/decoded" DO
         PUBLISH TOPIC "siemens/site01/PLC02/PN/Transition/decoded" WITH (GET JSON "transitionHealthPN" IN {leaves} AS STRING)
 ```
 
+## The fleet panel (optional)
+
+**One view of every PLC, live from the broker and not from the database.** The Hub shows it under Panels: a status line,
+four counters and a table with one row per PLC and path, the worst first: vendor, CPU state, the CPU's LEDs, the health
+loop, the link, the cycle, the last boot and the newest fault. It is built from the UNS itself, so a PLC appears in it
+the way it appears in the historian, by publishing; nothing in these two cells names a PLC. A row that was not refreshed
+for 60 s says so, and one silent for an hour leaves the table.
+
+`S7FleetIndex` reacts to every `DeviceStatus` (each PLC's liveness action republishes it every 10 s), takes that PLC's
+newest leaves, merges its row into the kept table with the decoder's `fleet()` and publishes the rows, a summary, a
+status line and the links to the Grafana pages, all retained. Replace `http://localhost:3001` with your Grafana's
+address, or with `""` for no links. The cells are the same in both family notebooks. They cost one action and one panel
+of the licence.
+
+**Reads:** `acme/site01/Automation/+/+/DeviceStatus` and that path's leaves, the PLC's `_nameplate`, the kept
+`siemens/site01/_fleet/state`. **Writes:** `acme/site01/Automation/_fleet/rows`, `…/summary`, `…/status`, `…/links`.
+
+```lot
+DEFINE ACTION S7FleetIndex
+ON TOPIC "acme/site01/Automation/+/+/DeviceStatus" DO
+    SET "plc" WITH TOPIC POSITION 4
+    SET "via" WITH TOPIC POSITION 5
+    SET "base" WITH "acme/site01/Automation/" + {plc} + "/" + {via}
+    SET "scan" WITH (GET TOPIC {base} + "/CpuScanning")
+    SET "health" WITH (GET TOPIC {base} + "/Health")
+    SET "avg" WITH (GET TOPIC {base} + "/CycleAvg")
+    SET "max" WITH (GET TOPIC {base} + "/CycleMax")
+    SET "boot" WITH (GET TOPIC {base} + "/BootTime")
+    SET "fault" WITH (GET TOPIC {base} + "/LastFault")
+    SET "leds" WITH (GET TOPIC {base} + "/Leds")
+    SET "plate" WITH (GET TOPIC "acme/site01/Automation/" + {plc} + "/_nameplate")
+    SET "kept" WITH (GET TOPIC "siemens/site01/_fleet/state")
+    CALL PYTHON "S7PerfDecode.fleet"
+        WITH ({plc}, {via}, PAYLOAD, {scan}, {health}, {avg}, {max}, {boot}, {fault}, {kept}, "http://localhost:3001", {plate}, {leds})
+        RETURN AS {fleet}
+    KEEP TOPIC "siemens/site01/_fleet/state" WITH (GET JSON "state" IN {fleet} AS STRING)
+    PUBLISH TOPIC "acme/site01/Automation/_fleet/rows" WITH (GET JSON "rows" IN {fleet} AS STRING) RETAIN QOS1
+    PUBLISH TOPIC "acme/site01/Automation/_fleet/summary" WITH (GET JSON "summary" IN {fleet} AS STRING) RETAIN QOS1
+    PUBLISH TOPIC "acme/site01/Automation/_fleet/status" WITH (GET JSON "status" IN {fleet} AS STRING) RETAIN QOS1
+    PUBLISH TOPIC "acme/site01/Automation/_fleet/links" WITH (GET JSON "links" IN {fleet} AS STRING) RETAIN QOS1
+```
+
+**The panel** binds to those four topics. A panel is sourced without blank lines.
+
+```lot
+DEFINE PANEL S7Fleet
+    WITH VISIBILITY PUBLIC
+    WITH STATE PUBLISHED
+    WITH TITLE "PLC fleet"
+    WITH LAYOUT "grid" COLUMNS 4
+    ADD COMPONENT "Status" WITH TYPE "text"
+        AT COLUMN 1 ROW 1 SPAN 4 COLUMNS
+        SET SIZE "large"
+        BIND CONTENT TO TOPIC "acme/site01/Automation/_fleet/status"
+    ADD COMPONENT "Plcs" WITH TYPE "value"
+        AT COLUMN 1 ROW 2
+        SET LABEL "PLCs"
+        SET DECIMALS 0
+        BIND VALUE TO TOPIC "acme/site01/Automation/_fleet/summary"
+        SET JSON_PATH "$.plcs"
+    ADD COMPONENT "Running" WITH TYPE "value"
+        AT COLUMN 2 ROW 2
+        SET LABEL "Running"
+        SET DECIMALS 0
+        BIND VALUE TO TOPIC "acme/site01/Automation/_fleet/summary"
+        SET JSON_PATH "$.running"
+    ADD COMPONENT "Attention" WITH TYPE "value"
+        AT COLUMN 3 ROW 2
+        SET LABEL "Paths needing attention"
+        SET DECIMALS 0
+        BIND VALUE TO TOPIC "acme/site01/Automation/_fleet/summary"
+        SET JSON_PATH "$.attention"
+    ADD COMPONENT "Updated" WITH TYPE "value"
+        AT COLUMN 4 ROW 2
+        SET LABEL "Updated (UTC)"
+        BIND VALUE TO TOPIC "acme/site01/Automation/_fleet/summary"
+        SET JSON_PATH "$.time"
+    ADD COMPONENT "Fleet" WITH TYPE "table"
+        AT COLUMN 1 ROW 3 SPAN 4 COLUMNS
+        BIND DATA TO TOPIC "acme/site01/Automation/_fleet/rows"
+        SET COLUMNS "state, vendor, plc, path, cpu, leds, health, device, cycle_avg_ms, cycle_max_ms, boot_utc, last_fault, seen_utc"
+        SET MAX_ROWS 60
+    ADD COMPONENT "Grafana" WITH TYPE "text"
+        AT COLUMN 1 ROW 4 SPAN 4 COLUMNS
+        SET MARKDOWN true
+        BIND CONTENT TO TOPIC "acme/site01/Automation/_fleet/links"
+```
+
 ## Rules (Growth or Enterprise)
 
 **Not a cell of this notebook, because Community refuses it:** on broker 2.22.0 Community, `-addRule` answers "RBAC /

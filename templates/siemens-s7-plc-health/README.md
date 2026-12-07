@@ -16,7 +16,7 @@ counts every error-OB call and closes one record a second into a ring. The broke
 
 **Needs:** Coreflux **2.22 or newer**. One PLC per family fits the **Community** licence. TimescaleDB and Grafana are
 optional; a compose stack with both, and two mock PLCs, is included. Verified on a fresh Coreflux 2.22.0 broker against
-mock PLCs and a real TimescaleDB ([`VERIFICATION.md`](VERIFICATION.md): 47 cells, 62 checks, no runtime error).
+mock PLCs and a real TimescaleDB ([`VERIFICATION.md`](VERIFICATION.md): 57 cells, 63 checks, no runtime error).
 
 ## Families
 
@@ -137,12 +137,14 @@ flowchart LR
 
 | Notebook | Purpose | When to run |
 |---|---|---|
-| `siemens-s7-plc-health-s7-300.lotnb` | PLC01, an S7-300 over PN: the decoder, the S7 route, the store route, six actions; the second path (MPI) and the Rule as documented sections | an S7-300 or S7-400 |
-| `siemens-s7-plc-health-s7-1500.lotnb` | PLC02, an S7-1500 over PN: the same decoder and store route, its route, six actions; the Rule as a documented section | an S7-1500, or an S7-1200 with three changes (below) |
+| `siemens-s7-plc-health-s7-300.lotnb` | PLC01, an S7-300 over PN: the decoder, the S7 route, the store route, six actions, the fleet panel with its index action; the second path (MPI) and the Rule as documented sections | an S7-300 or S7-400 |
+| `siemens-s7-plc-health-s7-1500.lotnb` | PLC02, an S7-1500 over PN: the same decoder and store route, its route, six actions, the same fleet panel; the Rule as a documented section | an S7-1500, or an S7-1200 with three changes (below) |
 | `siemens-s7-plc-health-simulator.lotnb` | both example PLCs simulated byte for byte, answering the routes' read topics; STOP and RUN from a topic | hardware-free, instead of the Route cells |
 
-The decoder cell (`S7PerfDecode`) and the store route (`S7Store`) are the same in both family notebooks, so both can run
-on one broker. **The Rule is not a cell:** on 2.22.0 Community `-addRule` is refused ("RBAC / Topic Access Control rules
+The decoder cell (`S7PerfDecode`), the store route (`S7Store`) and the fleet panel (`S7Fleet` with its action
+`S7FleetIndex`) are the same in both family notebooks, so both can run on one broker. **The fleet panel** is the Hub's
+live view of every PLC and path, worst first, with the CPU state and the LEDs: built from the UNS, not from the database,
+so it works with no historian at all. It is optional: leave its two cells out and you save one action. **The Rule is not a cell:** on 2.22.0 Community `-addRule` is refused ("RBAC / Topic Access Control rules
 require a Growth or Enterprise license", measured), so each notebook documents it for those licences.
 
 **An S7-1200** (measured on the simulated G2) uses the S7-1500 notebook with three changes: the route's `CPU_TYPE` is
@@ -153,12 +155,12 @@ tile out.
 **Licence, measured on 2.22.0 Community** (3 connectors, 24 actions; each `ADD EVENT` of a route, a writable tag and a
 Python script count as actions):
 
-- Either family notebook alone: **2 connectors of 3, 12 actions of 24**.
-- Both family notebooks on one broker: **3 of 3, 22 of 24**.
-- The S7-300 notebook with its second path: **3 of 3, 16 of 24**, alone; next to the S7-1500 notebook it is a fourth
+- Either family notebook alone: **2 connectors of 3, 13 actions of 24**, and one panel.
+- Both family notebooks on one broker: **3 of 3, 23 of 24**.
+- The S7-300 notebook with its second path: **3 of 3, 17 of 24**, alone; next to the S7-1500 notebook it is a fourth
   connector, which Community refuses.
-- Without a PLC: a family notebook without its Route cell plus the simulator, 1 connector and 12 actions; both families
-  and the simulator, 1 connector and 18 actions.
+- Without a PLC: a family notebook without its Route cell plus the simulator, 1 connector and 13 actions; both families
+  and the simulator, 1 connector and 19 actions.
 - A second PLC of either family is one more connector and 10 more actions: beyond Community.
 - **Keep headroom under the 24 actions.** Measured on 2.22.0 Community: after `-removeAction` the broker's usage figure
   stops counting route events and accepts more actions than the tier allows; at its next restart it skips every route,
