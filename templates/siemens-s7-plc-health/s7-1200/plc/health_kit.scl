@@ -56,6 +56,14 @@ VERSION : 0.1
    END_STRUCT;
 END_TYPE
 
+TYPE "typPerfClock"
+VERSION : 0.1
+   STRUCT
+      StampDate : DInt;               // +0  YYYYMMDD, UTC
+      StampTime : DInt;               // +4  HHMMSSmmm
+   END_STRUCT;
+END_TYPE
+
 // typPerfFaultSlot holds the newest call of one error OB, as "FC_PerfFault" wrote it. Bit 7 of EvClass is always clear
 // here (on an S7-1500 it marks a slot written from classic start information, which an S7-1200 does not have).
 TYPE "typPerfFaultSlot"
@@ -173,12 +181,14 @@ DATA_BLOCK "DB_PerfHealth"
 { S7_Optimized_Access := 'FALSE' }
 VERSION : 0.1
    STRUCT
-      LayoutVersion : Int := 1;       // 0
-      BlockSize : Int := 44;          // 2
+      LayoutVersion : Int := 2;       // 0  2 = with Clock
+      BlockSize : Int := 52;          // 2
       LossLimit_s : Int := 5;         // 4
       Spare6 : Int;                   // 6
       Reserve : "typPerfHealthSlot";  // 8  a second path later, such as OPC UA. Unused, so it counts no loss
       PN : "typPerfHealthSlot";       // 26
+      Clock : "typPerfClock";         // 44 the CPU's clock, stamped EVERY cycle. A reader that knows when it asked and when
+                                      //    the answer came sets this stamp between the two: the clock's offset, to half a read
    END_STRUCT;
 BEGIN
 END_DATA_BLOCK
@@ -564,5 +574,8 @@ BEGIN
    END_IF;
    "FC_PerfHealth"(Tick1s := #isNewSecond, LossLimit_s := "DB_PerfHealth".LossLimit_s, Slot := "DB_PerfHealth".Reserve);
    "FC_PerfHealth"(Tick1s := #isNewSecond, LossLimit_s := "DB_PerfHealth".LossLimit_s, Slot := "DB_PerfHealth".PN);
+   // The clock, every cycle, into the block that is read fastest. Not a record's stamp: this one says what time the CPU
+   // has NOW, so a reader can tell the clock's offset apart from a record's age.
+   "FC_PerfStamp"(StampDate => "DB_PerfHealth".Clock.StampDate, StampTime => "DB_PerfHealth".Clock.StampTime);
    "FC_PerfDiag"(Tick1s := #isNewSecond, CpuHwId := #CpuHwId, CycLast_ms := #cycle_ms);
 END_FUNCTION

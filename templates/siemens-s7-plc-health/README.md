@@ -196,7 +196,7 @@ Python script count as actions):
 | `Leds` | | the LEDs the CPU reports (SZL `0074`); a CPU 315-2 PN/DP: SF, RUN, STOP, FRCE, BF1, BF2 | RUN, STOP, ERROR, MAINT (`LED`; the two-colour RUN/STOP LED as RUN and STOP) | RUN, STOP, ERROR, MAINT (`LED`) | the CPU's LEDs, one text: `<name> <state>, …`; a state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown` |
 | `BootTime` | | yes | yes | yes | the last start to RUN |
 | `ReadDuration` | ms | yes | yes | yes | the last whole read of `DB_PerfMon` |
-| `ClockSkew` | s | yes | yes | yes | the broker's time minus the newest record's stamp |
+| `ClockSkew` | s | yes | yes | yes | the CPU's clock against the broker's, the clock alone: the middle of the `DB_PerfHealth` read minus the clock stamp the kit writes every cycle. Above zero, the PLC is behind; uncertain by half that read |
 | `CpuScanning` | | yes | yes | yes | false once `Seq` has not moved for 10 s |
 | `Health` | | yes | yes | yes | the health loop: `ok`, `stalled`, `corrupt` (held 300 s), `unknown` while not scanning |
 | `DeviceStatus` | | yes | yes | yes | `online` up to 20 s since the last good read or heartbeat, `stale` up to 90 s, `offline` |
@@ -273,7 +273,11 @@ environment (`TIMESCALE_HOST`, `TIMESCALE_DB`, `GRAFANA_READER_USER`, `GRAFANA_R
   applications no broker account they do not need.
 - **Licence.** One PLC per family on Community; more PLCs, or the S7-300's second path next to an S7-1500, need more
   connectors (Growth: 5 connectors, 100 actions).
-- **The PLC's clock.** Records are stamped by the CPU. Synchronise every CPU from NTP and watch `ClockSkew`.
+- **The PLC's clock.** Records are stamped by the CPU. Synchronise every CPU from NTP and watch `ClockSkew`. It is the
+  clock alone: the kit stamps its clock every cycle into `DB_PerfHealth`, the block that is read fastest, and the broker
+  sets that stamp between the moment it asked and the moment the answer came. A record's age is not in it. In STOP the
+  kit does not run, the stamp stands, and the leaf is `Uncertain`. Table `plc_clock` keeps every sample with its
+  uncertainty; `plc_clock_1h` shows the drift.
 - **The cost in the PLC.** About 0.1 ms per error-OB call on a CPU 1511; negligible in a healthy program.
 - **Credentials.** The store route's password is a broker SECRET (`TIMESCALE_PASSWORD`), never in a notebook.
   `uns_writer` can only INSERT (and read `plc_registry`): a stolen broker credential cannot rewrite the history.

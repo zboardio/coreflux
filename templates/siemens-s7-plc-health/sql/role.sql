@@ -17,7 +17,7 @@ ALTER ROLE uns_writer WITH PASSWORD :'writer_password';
 
 GRANT CONNECT ON DATABASE :"db" TO uns_writer;
 GRANT USAGE ON SCHEMA public TO uns_writer;
-GRANT INSERT ON plc_cycle, plc_arrival, plc_read, plc_boot, plc_boot_end, plc_fault, plc_diag_event, plc_diag_state, plc_health,
+GRANT INSERT ON plc_cycle, plc_arrival, plc_read, plc_boot, plc_boot_end, plc_fault, plc_diag_event, plc_diag_state, plc_health, plc_clock,
                 plc_state_change, plc_ob_call, plc_boot_end_ob TO uns_writer;
 GRANT SELECT ON plc_registry TO uns_writer;
 -- A PLC registers itself (plc_ingest kind "Register", 2026-11-19): INSERT … ON CONFLICT DO NOTHING, so INSERT only — the
@@ -39,7 +39,7 @@ ALTER ROLE grafana_reader WITH PASSWORD :'reader_password';
 GRANT CONNECT ON DATABASE :"db" TO grafana_reader;
 GRANT USAGE ON SCHEMA public TO grafana_reader;
 
--- SELECT on every plc_* table, view and continuous aggregate (plc_cycle_5m, plc_cycle_1h, plc_read_1h, plc_health_1h:
+-- SELECT on every plc_* table, view and continuous aggregate (plc_cycle_5m, plc_cycle_1h, plc_read_1h, plc_health_1h, plc_clock_1h:
 -- a continuous aggregate is a view, relkind 'v') that exists now. A table added to
 -- schema.sql later is covered on the next apply, because this file runs after schema.sql.
 DO $$

@@ -280,6 +280,22 @@ CREATE TABLE IF NOT EXISTS plc_health (
 );
 SELECT create_hypertable('plc_health', 'ts', chunk_time_interval => INTERVAL '7 days', if_not_exists => TRUE);
 
+-- The PLC's clock against the broker's, one row per read of DB_PerfHealth over each path (2026-12-07). The kit stamps its
+-- clock every cycle (DB_PerfHealth.Clock, layout 2); the stamp read lies between the moment the broker asked and the
+-- moment the answer arrived, so skew_s = the middle of the two - the stamp (positive = the PLC is behind), uncertain by
+-- unc_s = half the read. It is the clock alone: plc_cycle's ts_received - ts_plc also holds the newest record's age
+-- (0 to 1 s, a sawtooth) and the read of DB_PerfMon, and stays what it is, the arrival lag. A row is written while the
+-- CPU is in STOP too: the kit does not run then, the stamp stands and skew_s grows by a second a second.
+CREATE TABLE IF NOT EXISTS plc_clock (
+    ts      timestamptz NOT NULL DEFAULT now(),
+    plc_id  text        NOT NULL,
+    via     text        NOT NULL,
+    skew_s  real        NOT NULL,
+    unc_s   real
+);
+SELECT create_hypertable('plc_clock', 'ts', chunk_time_interval => INTERVAL '7 days', if_not_exists => TRUE);
+CREATE INDEX IF NOT EXISTS plc_clock_path ON plc_clock (plc_id, via, ts DESC);
+
 -- The broker's own verdicts, one row per change: CpuScanning, DeviceStatus and Health per path, as S7PLC01Scan,
 -- S7PLC01Liveness and S7PLC01Uns publish them to the UNS, sent to the store route as kind Transition.
 -- The Overview's tiles show the newest row — the same answer as the Hub, within 10 s of a STOP — and derive one from
@@ -476,6 +492,10 @@ BEGIN
                (s.value->>'losses')::integer, (s.value->>'last_loss_date')::integer, (s.value->>'last_loss_time')::integer,
                (s.value->>'healthy')::boolean, (s.value->>'seen')::boolean
         FROM jsonb_each(msg->'slots') AS s;
+        IF msg->>'clock_skew_s' IS NOT NULL THEN
+            INSERT INTO plc_clock (plc_id, via, skew_s, unc_s)
+            VALUES (pid, route, (msg->>'clock_skew_s')::real, (msg->>'clock_unc_s')::real);
+        END IF;
     END IF;
 END
 $$;
@@ -483,10 +503,12 @@ $$;
 -- ── Retention with degrading granularity (at least 6 months of trend) ──────────────
 --
 --   tier      relations                                          kept       compressed   refreshed
---   raw       plc_cycle, plc_read, plc_health, plc_diag_state    180 days   after 7 days  —
+--   raw       plc_cycle, plc_read, plc_health, plc_clock,
+--             plc_diag_state                                     180 days   after 7 days  —
 --   evidence  plc_arrival                                        7 days     no            —
 --   5 min     plc_cycle_5m                                       2 years    no            every 5 min, window now-1h … now-5min
---   1 hour    plc_cycle_1h, plc_read_1h, plc_health_1h          forever    no            every hour,  window now-3h … now-1h
+--   1 hour    plc_cycle_1h, plc_read_1h, plc_health_1h,
+--             plc_clock_1h                                       forever    no            every hour,  window now-3h … now-1h
 --   events    plc_diag_event, plc_boot, plc_boot_end, plc_fault  forever    no            —   (a few rows a day: no policy)
 --
 -- Every bucket is materialized within hours of its raw rows arriving (the refresh windows above), and the raw rows go
@@ -511,15 +533,19 @@ ALTER TABLE plc_read SET (timescaledb.compress, timescaledb.compress_segmentby =
                           timescaledb.compress_orderby = 'ts DESC');
 ALTER TABLE plc_health SET (timescaledb.compress, timescaledb.compress_segmentby = 'plc_id, via, slot',
                             timescaledb.compress_orderby = 'ts DESC');
+ALTER TABLE plc_clock SET (timescaledb.compress, timescaledb.compress_segmentby = 'plc_id, via',
+                           timescaledb.compress_orderby = 'ts DESC');
 ALTER TABLE plc_diag_state SET (timescaledb.compress, timescaledb.compress_segmentby = 'plc_id, via',
                                 timescaledb.compress_orderby = 'ts DESC');
 SELECT add_compression_policy('plc_cycle', INTERVAL '7 days', if_not_exists => TRUE);
 SELECT add_compression_policy('plc_read', INTERVAL '7 days', if_not_exists => TRUE);
 SELECT add_compression_policy('plc_health', INTERVAL '7 days', if_not_exists => TRUE);
+SELECT add_compression_policy('plc_clock', INTERVAL '7 days', if_not_exists => TRUE);
 SELECT add_compression_policy('plc_diag_state', INTERVAL '7 days', if_not_exists => TRUE);
 SELECT add_retention_policy('plc_cycle', INTERVAL '180 days', if_not_exists => TRUE);
 SELECT add_retention_policy('plc_read', INTERVAL '180 days', if_not_exists => TRUE);
 SELECT add_retention_policy('plc_health', INTERVAL '180 days', if_not_exists => TRUE);
+SELECT add_retention_policy('plc_clock', INTERVAL '180 days', if_not_exists => TRUE);
 SELECT add_retention_policy('plc_diag_state', INTERVAL '180 days', if_not_exists => TRUE);
 
 -- The one migration: plc_cycle_1h was created on 2026-11-03 without comm_load_pct, the window counts and the skew. An
@@ -596,4 +622,13 @@ SELECT plc_id, via, slot, time_bucket('1 hour', ts) AS bucket,
        count(*) FILTER (WHERE healthy IS FALSE) AS unhealthy
 FROM plc_health GROUP BY plc_id, via, slot, bucket WITH DATA;
 SELECT add_continuous_aggregate_policy('plc_health_1h', start_offset => INTERVAL '3 hours', end_offset => INTERVAL '1 hour',
+                                       schedule_interval => INTERVAL '1 hour', if_not_exists => TRUE);
+
+-- The clock per hour and path: where the offset was (min, max, average) and how sure the worst sample was. The drift is
+-- the change of skew_avg from one hour to the next: seconds per hour, times 24 for a day.
+CREATE MATERIALIZED VIEW IF NOT EXISTS plc_clock_1h WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS
+SELECT plc_id, via, time_bucket('1 hour', ts) AS bucket,
+       count(*) AS samples, min(skew_s) AS skew_min_s, max(skew_s) AS skew_max_s, avg(skew_s) AS skew_avg_s, max(unc_s) AS unc_max_s
+FROM plc_clock GROUP BY plc_id, via, bucket WITH DATA;
+SELECT add_continuous_aggregate_policy('plc_clock_1h', start_offset => INTERVAL '3 hours', end_offset => INTERVAL '1 hour',
                                        schedule_interval => INTERVAL '1 hour', if_not_exists => TRUE);

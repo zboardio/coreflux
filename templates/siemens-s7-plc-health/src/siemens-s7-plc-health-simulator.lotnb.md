@@ -42,7 +42,7 @@ import time
 FAMILY = {"PLC01": "s7-300", "PLC02": "s7-1500"}
 RECORD, RING, LOSS_LIMIT = 68, 120, 5
 EDGES = (2.0, 5.0, 10.0, 20.0, 40.0, 60.0, 100.0)
-COUNT = {"PerfMon": 2058, "PerfDiag": {"s7-300": 161, "s7-1500": 81}, "PerfHealth": 11}
+COUNT = {"PerfMon": 2058, "PerfDiag": {"s7-300": 161, "s7-1500": 81}, "PerfHealth": 13}
 ADDRESS = {"PerfMon": "DB880.DBD0", "PerfDiag": "DB881.DBD0", "PerfHealth": "DB882.DBD0"}
 # Diagnostic-buffer entries, bytes 2-11 (priority, OB, DatID, info 1, info 2) as a CPU 315-2 PN/DP writes them: STOP to
 # STARTUP carries the STOP's cause (0x4304, STOP by the programming device) in info 1.
@@ -202,9 +202,12 @@ def _perf_diag_1500(s, now):
     return bytes(raw)
 
 
-def _perf_health(s):
-    raw = bytearray(44)
-    struct.pack_into(">hhh", raw, 0, 1, 44, LOSS_LIMIT)
+def _perf_health(s, now):
+    # Layout 2, 52 bytes: the clock stamp at 44, as the kit writes it every cycle. In STOP the kit does not run, so the
+    # stamp stands where it was.
+    raw = bytearray(52)
+    struct.pack_into(">hhh", raw, 0, 2, 52, LOSS_LIMIT)
+    struct.pack_into(">ii", raw, 44, *_stamp(s["stopped"] if s.get("stopped") is not None else now))
     struct.pack_into(">BBhhhiiBB", raw, 26, s["life"], s["prev_echo"], s["bad"], s["age"], s["losses"], s["loss"][0],
                      s["loss"][1], s["bits"], s["prev_echo"])
     raw[8] = 1
@@ -223,7 +226,7 @@ def read(plc, kind, state):
     elif kind == "PerfDiag":
         raw = _perf_diag_300(s) if family == "s7-300" else _perf_diag_1500(s, now)
     else:
-        raw = _perf_health(s)
+        raw = _perf_health(s, now)
     count = COUNT[kind] if kind != "PerfDiag" else COUNT[kind][family]
     values = struct.unpack(">%di" % count, raw[:count * 4])
     return json.dumps({"success": True, "route_name": "S7KitSim", "operation": "READ", "address": ADDRESS[kind], "count": count,

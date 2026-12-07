@@ -182,7 +182,7 @@ The template is open and so is its list of what we have not covered: a CPU or fi
 - Run the broker on the OT network and never route port 102 from an office network: S7 has no authentication.
 - With a Growth or Enterprise licence, create the accounts and the documented Rule before any client connects. On Community there is no topic fence: give applications no broker account they do not need.
 - One PLC per family fits Community; more PLCs need a licence with more connectors.
-- Records are stamped by the CPU: give the CPU a correct clock, ideally from NTP, and watch `ClockSkew`.
+- Records are stamped by the CPU: give the CPU a correct clock, ideally from NTP, and watch `ClockSkew`. It is the clock alone: the kit stamps its clock every cycle, and the broker sets that stamp between the moment it asked and the moment the answer came.
 - An error OB that is called all the time costs about 0.1 ms per call on a CPU 1511; in a healthy program the cost is not measurable.
 - Back up the broker's volume and the database, and keep `COREFLUX_SECRET_KEY` in your password manager.
 

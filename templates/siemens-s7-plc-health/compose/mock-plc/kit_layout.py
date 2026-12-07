@@ -5,9 +5,10 @@ import struct
 from datetime import datetime, timedelta
 
 RECORD_SIZE, RING_SIZE = 68, 120
-MON_SIZE, DIAG_SIZE, HEALTH_SIZE = 72 + RECORD_SIZE * RING_SIZE, 670, 44
+MON_SIZE, DIAG_SIZE, HEALTH_SIZE = 72 + RECORD_SIZE * RING_SIZE, 670, 52
 STALE_BASE = 961   # Seq 961 + i lands in slot i, as it would have in a previous boot
 HEALTH_SLOTS = {"MPI": 8, "PN": 26}   # DB_PerfHealth: one typPerfHealthSlot per path
+HEALTH_CLOCK = 44                     # DB_PerfHealth.Clock (layout 2): the CPU's clock, stamped every cycle
 # The spare fields: reserved in the layout, written by nothing in the kit. (offset, S7 type, DB)
 SPARE = {"DB_PerfHealth.Spare6": (6, "INT", 882)}
 
@@ -70,10 +71,12 @@ def build_diag(now: datetime) -> bytes:
     return bytes(b)
 
 
-def build_health() -> bytes:
+def build_health(now: datetime | None = None) -> bytes:
     b = bytearray(HEALTH_SIZE)
-    struct.pack_into(">hhh", b, 0, 1, 44, 5)
+    struct.pack_into(">hhh", b, 0, 2, HEALTH_SIZE, 5)
     b[8] = b[26] = 1
+    if now is not None:
+        struct.pack_into(">ii", b, HEALTH_CLOCK, *stamp(now))
     return bytes(b)
 
 

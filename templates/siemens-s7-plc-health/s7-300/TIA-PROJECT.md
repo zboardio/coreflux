@@ -22,11 +22,11 @@ The addresses below are examples: use your own.
 
 **A DB has the same number as the FC that writes it.** The `880` range is used because even crowded programs rarely reach it.
 
-- `FC_PerfMon` measures the cycle and closes one record per second into `DB_PerfMon`, the header and ring of cycle records. It runs the two below it.
+- `FC_PerfMon` measures the cycle and closes one record per second into `DB_PerfMon`, the header and ring of cycle records. It runs the two below it. Every cycle it also stamps the CPU's clock into `DB_PerfHealth`, for `ClockSkew`.
 - `FC_PerfDiag` reads the CPU's diagnostics, one request at a time, into `DB_PerfDiag`, along with the last fault and the previous boot.
 - `FC_PerfHealth` runs each path's health loop in `DB_PerfHealth`, one counter per path.
 - `FC_PerfStamp` gives the clock as two DINTs. `FC_PerfBoot` keeps the previous boot's counters and stamps the new boot. `FC_PerfFault` counts and records a fault.
-- *PLC data types* holds `typPerfRecord` and `typPerfHealthSlot`, which have no number.
+- *PLC data types* holds `typPerfRecord`, `typPerfHealthSlot` and `typPerfClock`, which have no number.
 
 ## 1. Start from the right project
 
@@ -144,6 +144,13 @@ Check these in each DB's *Properties → Attributes*:
 3. *Download to device,* over whichever path you reach the CPU on today. Read the list of actions before accepting it: look for blocks about to be deleted.
 4. Start the CPU. The PN address is live from this download on: check it answers a ping.
 5. **Set the CPU's clock to UTC,** in *Online & diagnostics → Functions → Set time.* A local clock has daylight-saving ambiguity. If it must stay local, record the zone wherever you store the data.
+6. **Keep it right with NTP,** on a CPU with a PROFINET port: in the device configuration, the CPU's *Properties → PROFINET interface → Time synchronization*, *NTP mode*, with a server the CPU can reach and a short update interval. This is hardware configuration: it takes a download with the CPU in STOP. An S7-300 set by NTP runs on UTC.
+
+**Good engineering practice: synchronise every CPU from NTP, not only this one.**
+- **A clock set by hand is right only at that moment.** A CPU's clock drifts.
+- **With NTP, the stamps line up:** the kit's records, the diagnostic buffer, the broker and the historian, across every CPU of the plant. That is what lets you put an event in the buffer next to a record or an alert.
+- **Use a time server on the machine network** that the CPU reaches: the plant's own, or an edge or gateway that serves NTP. The addresses are your plant's: this guide gives none.
+- **The kit tells you how well it works:** it stamps the CPU's clock every cycle into `DB_PerfHealth`, and the broker's `ClockSkew` is that clock against its own.
 
 ## 9. Confirm it runs
 

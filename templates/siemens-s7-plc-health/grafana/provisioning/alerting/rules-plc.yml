@@ -295,9 +295,8 @@ groups:
               rawQuery: true
               editorMode: code
               rawSql: >-
-                SELECT plc_id, min(extract(epoch FROM ts_received - ts_plc))::float AS skew_s
-                FROM plc_cycle WHERE ts_plc > now() - interval '2 days' AND ts_received > now() - interval '10 minutes'
-                  AND plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-300')
+                SELECT plc_id, ((array_agg(skew_s ORDER BY unc_s, ts DESC))[1])::float AS skew_s
+                FROM plc_clock WHERE ts > now() - interval '1 minute' AND plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-300') AND plc_scanning(plc_id) = 1
                 GROUP BY plc_id
           - refId: B
             datasourceUid: __expr__
@@ -318,7 +317,7 @@ groups:
           __panelId__: '313'
           drilldown: 'd/plc-detail-s7-300?var-plc={{ $labels.plc_id }}&viewPanel=panel-313'
           summary: '{{ $labels.plc_id }}: CPU clock off by {{ index $values "A" }} s'
-          description: 'Read time minus the newest PLC stamp, expected at 0–1 s. Hours = the CPU clock is not on UTC: set it, or record the zone in plc_registry.clock_zone. A steady drift = the CPU clock needs a time source. Records are keyed by the PLC stamp, so a clock that jumps back can collide with old keys.'
+          description: 'The CPU''s clock against the broker''s, the clock alone (plc_clock: the middle of a DB_PerfHealth read minus the clock stamp the kit writes every cycle), of the last minute''s reads the surest, while the CPU scans. Positive = the PLC is behind. Hours = the CPU clock is not on UTC: set it, or record the zone in plc_registry.clock_zone. A steady drift = the CPU clock needs a time source. Records are keyed by the PLC stamp, so a clock that jumps back can collide with old keys.'
 
       - uid: plc_health_stalled-s7-300
         title: 'S7-300: PLC health loop stalled on a path — Life not confirmed while Seq moves'
@@ -688,9 +687,8 @@ groups:
               rawQuery: true
               editorMode: code
               rawSql: >-
-                SELECT plc_id, min(extract(epoch FROM ts_received - ts_plc))::float AS skew_s
-                FROM plc_cycle WHERE ts_plc > now() - interval '2 days' AND ts_received > now() - interval '10 minutes'
-                  AND plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-1500')
+                SELECT plc_id, ((array_agg(skew_s ORDER BY unc_s, ts DESC))[1])::float AS skew_s
+                FROM plc_clock WHERE ts > now() - interval '1 minute' AND plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-1500') AND plc_scanning(plc_id) = 1
                 GROUP BY plc_id
           - refId: B
             datasourceUid: __expr__
@@ -711,7 +709,7 @@ groups:
           __panelId__: '313'
           drilldown: 'd/plc-detail-s7-1500?var-plc={{ $labels.plc_id }}&viewPanel=panel-313'
           summary: '{{ $labels.plc_id }}: CPU clock off by {{ index $values "A" }} s'
-          description: 'Read time minus the newest PLC stamp, expected at 0–1 s. Hours = the CPU clock is not on UTC: set it, or record the zone in plc_registry.clock_zone. A steady drift = the CPU clock needs a time source. Records are keyed by the PLC stamp, so a clock that jumps back can collide with old keys.'
+          description: 'The CPU''s clock against the broker''s, the clock alone (plc_clock: the middle of a DB_PerfHealth read minus the clock stamp the kit writes every cycle), of the last minute''s reads the surest, while the CPU scans. Positive = the PLC is behind. Hours = the CPU clock is not on UTC: set it, or record the zone in plc_registry.clock_zone. A steady drift = the CPU clock needs a time source. Records are keyed by the PLC stamp, so a clock that jumps back can collide with old keys.'
 
       - uid: plc_health_stalled-s7-1500
         title: 'S7-1500: PLC health loop stalled on a path — Life not confirmed while Seq moves'
@@ -1081,9 +1079,8 @@ groups:
               rawQuery: true
               editorMode: code
               rawSql: >-
-                SELECT plc_id, min(extract(epoch FROM ts_received - ts_plc))::float AS skew_s
-                FROM plc_cycle WHERE ts_plc > now() - interval '2 days' AND ts_received > now() - interval '10 minutes'
-                  AND plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-1200')
+                SELECT plc_id, ((array_agg(skew_s ORDER BY unc_s, ts DESC))[1])::float AS skew_s
+                FROM plc_clock WHERE ts > now() - interval '1 minute' AND plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-1200') AND plc_scanning(plc_id) = 1
                 GROUP BY plc_id
           - refId: B
             datasourceUid: __expr__
@@ -1104,7 +1101,7 @@ groups:
           __panelId__: '313'
           drilldown: 'd/plc-detail-s7-1200?var-plc={{ $labels.plc_id }}&viewPanel=panel-313'
           summary: '{{ $labels.plc_id }}: CPU clock off by {{ index $values "A" }} s'
-          description: 'Read time minus the newest PLC stamp, expected at 0–1 s. Hours = the CPU clock is not on UTC: set it, or record the zone in plc_registry.clock_zone. A steady drift = the CPU clock needs a time source. Records are keyed by the PLC stamp, so a clock that jumps back can collide with old keys.'
+          description: 'The CPU''s clock against the broker''s, the clock alone (plc_clock: the middle of a DB_PerfHealth read minus the clock stamp the kit writes every cycle), of the last minute''s reads the surest, while the CPU scans. Positive = the PLC is behind. Hours = the CPU clock is not on UTC: set it, or record the zone in plc_registry.clock_zone. A steady drift = the CPU clock needs a time source. Records are keyed by the PLC stamp, so a clock that jumps back can collide with old keys.'
 
       - uid: plc_health_stalled-s7-1200
         title: 'S7-1200: PLC health loop stalled on a path — Life not confirmed while Seq moves'

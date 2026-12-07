@@ -11,24 +11,39 @@ A power cycle (2026-11-22): with POWER_FILE present, the next gap of more than 3
 then `unpause`: the process stood still, as a CPU without power) is a power loss, and the mock comes back as after a
 warm restart: OB884 keeps the boot that ended (DB_PerfDiag 24..35: date, time, last Seq), stamps a new boot, raises the
 restart count and starts Seq at 1, while the ring keeps the old boot's slots, so its last records, written after the
-reader's last read, are still there to be recovered."""
+reader's last read, are still there to be recovered.
+
+The clock (DB_PerfHealth.Clock, layout 2) is stamped every cycle, as FC_PerfMon does. A file CLOCK_FILE holding a number
+of seconds makes the mock's clock wrong by that much (positive = the PLC is behind), for every stamp it writes: the
+records' and the clock's. `docker exec <mock> sh -c 'echo 2.5 > /tmp/kit-clock-offset'`; remove it to be right again."""
 from __future__ import annotations
 
 import argparse
 import os
 import struct
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import snap7
 from snap7.type import SrvArea
 
-from kit_layout import DIAG1200_SIZE, DIAG1500_SIZE, DIAG_SIZE, HEALTH_SIZE, HEALTH_SLOTS, MON_SIZE, RECORD_SIZE, RING_SIZE, build_diag, build_diag_1200, build_diag_1500
+from kit_layout import DIAG1200_SIZE, DIAG1500_SIZE, DIAG_SIZE, HEALTH_CLOCK, HEALTH_SIZE, HEALTH_SLOTS, MON_SIZE, RECORD_SIZE, RING_SIZE, build_diag, build_diag_1200, build_diag_1500
 from kit_layout import build_health, build_mon, pack_record, stamp
 
 
 STOP_FILE = "/tmp/kit-stop"
 POWER_FILE = "/tmp/kit-powercycle"
+CLOCK_FILE = "/tmp/kit-clock-offset"
+
+
+def plc_now() -> datetime:
+    """The mock CPU's clock: UTC, behind by the seconds in CLOCK_FILE when that file is there."""
+    try:
+        with open(CLOCK_FILE) as f:
+            behind = float(f.read().strip() or 0)
+    except (OSError, ValueError):
+        behind = 0.0
+    return datetime.now(timezone.utc) - timedelta(seconds=behind)
 
 
 def main() -> None:
@@ -77,7 +92,8 @@ def main() -> None:
             next_second += 1
         limit = struct.unpack_from(">h", health, 4)[0]
         for at in HEALTH_SLOTS.values():
-            health_slot(health, at, limit, tick, datetime.now(timezone.utc))
+            health_slot(health, at, limit, tick, plc_now())
+        struct.pack_into(">ii", health, HEALTH_CLOCK, *stamp(plc_now()))
         if big:   # FC_PerfFault from OB122: the slot's Count and newest stamp, the newest fault and DiagSeq
             n = struct.unpack_from(">i", diag, 160)[0] + 20
             called = stamp(datetime.now(timezone.utc))
@@ -88,7 +104,7 @@ def main() -> None:
             next_close += 1
             seq += 1
             slot = (seq - 1) % RING_SIZE
-            mon[72 + slot * RECORD_SIZE:72 + (slot + 1) * RECORD_SIZE] = pack_record(seq, datetime.now(timezone.utc), comm=3.0 if big else -1.0)
+            mon[72 + slot * RECORD_SIZE:72 + (slot + 1) * RECORD_SIZE] = pack_record(seq, plc_now(), comm=3.0 if big else -1.0)
             struct.pack_into(">i", mon, 8, seq)
             struct.pack_into(">h", mon, 6, slot)
 

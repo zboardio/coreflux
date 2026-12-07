@@ -36,7 +36,7 @@ second path costs one more connector: alone it fits (3), next to the S7-1500 not
 
 The broker reads three DBs that the kit's blocks write: **DB880 `DB_PerfMon`** (the ring of one-second records,
 8,232 bytes), **DB881 `DB_PerfDiag`** (layout 1 on an S7-300: identity, LEDs, the last fault, the newest ten
-diagnostic-buffer entries; 644 bytes read) and **DB882 `DB_PerfHealth`** (the health loop, 44 bytes). They come with
+diagnostic-buffer entries; 644 bytes read) and **DB882 `DB_PerfHealth`** (the health loop and the CPU's clock, 52 bytes). They come with
 this template as a TIA Portal external source for the S7-300, `health_kit.scl`, with its own guide; the template's GitHub
 folder holds both. The DB numbers matter: the route addresses them by number. The CPU's clock is taken as UTC.
 
@@ -92,7 +92,7 @@ numbers:
 | `BootTime` | | when the CPU last went to RUN |
 | `Leds` | | the CPU's LEDs as it reports them, one text: `SF off, RUN green, STOP off, FRCE off, BF1 off, BF2 off`. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`. While `CpuScanning` is false, RUN and STOP are derived and the rest is `unknown` (status `Uncertain`): the program reads the LEDs, so in STOP the DB holds RUN's picture |
 | `ReadDuration` | ms | the last whole read of `DB_PerfMon` |
-| `ClockSkew` | s | the broker's time minus the newest record's stamp |
+| `ClockSkew` | s | the CPU's clock against the broker's, the clock alone: the middle of the `DB_PerfHealth` read minus the clock stamp the kit writes every cycle. Above zero, the PLC is behind; uncertain by half that read |
 | `CpuScanning` | | false once the record counter has not moved for 10 s: the CPU is in STOP |
 | `Health` | | `ok`, `stalled` (the echo stopped), `corrupt` (a wrong echo came back, held 300 s), `unknown` (not scanning) |
 | `DeviceStatus` | | `online` (a read or heartbeat within 20 s), `stale` (up to 90 s), `offline` |
@@ -152,13 +152,14 @@ READ_SECONDS = 5
 # What a whole read of each DB returns, per (kind, family). DB_PerfMon and DB_PerfHealth are byte-identical across
 # families; DB_PerfDiag is layout 1 on the S7-300 (SZL copies, the diagnostic buffer) and layout 2 on the S7-1500.
 # The S7-1200 reads exactly as the S7-1500 (layout 2, family 1200 at byte 4); only four of its six slots are written.
-SIZE = {("PerfMon", "s7-300"): 8232, ("PerfDiag", "s7-300"): 644, ("PerfHealth", "s7-300"): 44,
-        ("PerfMon", "s7-1500"): 8232, ("PerfDiag", "s7-1500"): 324, ("PerfHealth", "s7-1500"): 44,
-        ("PerfMon", "s7-1200"): 8232, ("PerfDiag", "s7-1200"): 324, ("PerfHealth", "s7-1200"): 44}
-LAYOUT = {("PerfMon", "s7-300"): 2, ("PerfDiag", "s7-300"): 1, ("PerfHealth", "s7-300"): 1,
-          ("PerfMon", "s7-1500"): 2, ("PerfDiag", "s7-1500"): 2, ("PerfHealth", "s7-1500"): 1,
-          ("PerfMon", "s7-1200"): 2, ("PerfDiag", "s7-1200"): 2, ("PerfHealth", "s7-1200"): 1}
+SIZE = {("PerfMon", "s7-300"): 8232, ("PerfDiag", "s7-300"): 644, ("PerfHealth", "s7-300"): 52,
+        ("PerfMon", "s7-1500"): 8232, ("PerfDiag", "s7-1500"): 324, ("PerfHealth", "s7-1500"): 52,
+        ("PerfMon", "s7-1200"): 8232, ("PerfDiag", "s7-1200"): 324, ("PerfHealth", "s7-1200"): 52}
+LAYOUT = {("PerfMon", "s7-300"): 2, ("PerfDiag", "s7-300"): 1, ("PerfHealth", "s7-300"): 2,
+          ("PerfMon", "s7-1500"): 2, ("PerfDiag", "s7-1500"): 2, ("PerfHealth", "s7-1500"): 2,
+          ("PerfMon", "s7-1200"): 2, ("PerfDiag", "s7-1200"): 2, ("PerfHealth", "s7-1200"): 2}
 CPU_FAMILY = {"s7-1500": 1500, "s7-1200": 1200}   # DB_PerfDiag layout 2 names its family at byte 4
+HEALTH_CLOCK = 44   # DB_PerfHealth.Clock (layout 2): the CPU's clock as two DINTs, stamped every cycle
 # The error OBs a layout-2 family has beyond OB80/82/86 (which DB_PerfMon counts too): an S7-1200 has no OB121/OB122.
 EXTRA_OBS = {"s7-1500": (83, 121, 122), "s7-1200": (83,)}
 FAULT_OBS = (80, 82, 83, 86, 121, 122)   # DB_PerfDiag layout 2: Fault[0..5], PrevCount[0..5]
@@ -393,6 +394,28 @@ def _slot(raw, at):
 def _perf_health(raw, out, slots):
     out["loss_limit_s"] = struct.unpack_from(">h", raw, 4)[0]
     out["slots"] = dict((name, _slot(raw, at)) for name, at in slots)
+    out["clock_date"], out["clock_time"] = struct.unpack_from(">ii", raw, HEALTH_CLOCK)
+
+
+def _clock_skew(out, asked, arrived):
+    """The PLC's clock against the broker's, from DB_PerfHealth.Clock (layout 2): the kit stamps its clock every cycle,
+    and the stamp read lies between the moment the read was asked and the moment its answer arrived. Their middle minus
+    the stamp is the clock's offset (positive = the PLC is behind), uncertain by half the read. Nothing of a record's age
+    is in it. No value for a stamp that is no time (a kit that never ran), nor for a read torn across midnight: the date
+    and the time are two DINTs, and a reader between the two writes gets a stamp a day off."""
+    stamp = _stamp_s(out["clock_date"], out["clock_time"])
+    try:
+        asked_s = int(asked) / 1000.0
+    except (TypeError, ValueError):
+        return
+    if stamp is None or not 0.0 <= arrived - asked_s <= 30.0:   # no asked time, or not this read's (the route's timeout is 30 s)
+        return
+    skew = (asked_s + arrived) / 2.0 - stamp
+    day_part = stamp % 86400.0
+    if abs(abs(skew) - 86400.0) < 5.0 and (day_part < 1.0 or day_part > 86399.0):
+        return
+    out["clock_skew_s"] = round(skew, 3)
+    out["clock_unc_s"] = round((arrived - asked_s) / 2.0, 3)
 
 
 def decode(payload, via, kind, asked, plc="PLC01"):
@@ -426,6 +449,7 @@ def decode(payload, via, kind, asked, plc="PLC01"):
             _perf_diag(raw, out)
         else:
             _perf_health(raw, out, cfg["health_slots"])
+            _clock_skew(out, asked, t0)
     except Exception as exc:
         out["error"] = ("%s: %s" % (type(exc).__name__, exc))[:200].replace("'", "")
     out["decode_ms"] = round((time.time() - t0) * 1000, 2)
@@ -459,7 +483,7 @@ LEAVES = {
     "OB86Events": ("1", "number", 30, "PerfMon", "header.ob86_events"),
     "BootTime": (None, "string", 30, "PerfMon", "header.boot_date, header.boot_time"),
     "ReadDuration": ("ms", "number", 30, "PerfMon", "read_ms of the whole DB_PerfMon read"),
-    "ClockSkew": ("s", "number", 30, "PerfMon", "read time - newest record stamp"),
+    "ClockSkew": ("s", "number", 15, "PerfHealth", "clock: middle of the read (asked, arrived) - Clock stamp; positive = the PLC is behind; uncertain by half the read"),
     "LastFault": (None, "string", 30, "PerfDiag", "fault"),
     "LastDiagEvent": (None, "string", 30, "PerfDiag", "entries[newest]"),
     "Leds": (None, "string", 30, "PerfDiag", "the CPU's LEDs as it reports them, '<name> <colour>[ flashing]' each; RUN and STOP derived while CpuScanning is false"),
@@ -907,8 +931,6 @@ def uns_leaves(decoded, scanning, health_1, health_2, now=None):
                 out[leaf] = _envelope(leaf, hdr.get(key), at)
             boot = _stamp_s(hdr.get("boot_date", 0), hdr.get("boot_time", 0))
             out["BootTime"] = _envelope("BootTime", _iso(boot) if boot is not None else "unknown", at, "Good" if boot is not None else "Bad")
-            scan = _load(scanning).get("value")
-            out["ClockSkew"] = _envelope("ClockSkew", round(now - at, 3), now, "Uncertain" if scan is False else "Good")
         if msg.get("read_ms") is not None:
             out["ReadDuration"] = _envelope("ReadDuration", msg["read_ms"], now)
     elif kind == "PerfDiag" and msg.get("layout") == 2:
@@ -945,6 +967,8 @@ def uns_leaves(decoded, scanning, health_1, health_2, now=None):
             out["LastDiagEvent"] = _envelope("LastDiagEvent", text, _stamp_s(newest["stamp_date"], newest["stamp_time"]))
     elif kind == "PerfHealth":
         scan = _load(scanning).get("value")
+        if msg.get("clock_skew_s") is not None:   # the clock stands while the CPU is in STOP: the kit does not run
+            out["ClockSkew"] = _envelope("ClockSkew", msg["clock_skew_s"], now, "Uncertain" if scan is False else "Good")
         names = [name for name, _at in cfg["health_slots"]]
         for slot_name, kept in zip(names, (health_1, health_2)):
             slot = msg.get("slots", {}).get(slot_name)
@@ -996,7 +1020,7 @@ def _asset(via, plc="PLC01"):
     route, endpoint, hardware = cfg["paths"][via]
     leaves = {}
     for leaf, (units, datatype, cadence, source, raw) in leaves_of(cfg["family"]).items():
-        entry = {"derivation": "measured" if source in ("PerfMon", "PerfDiag") and leaf not in ("ClockSkew", "ReadDuration") else "derived",
+        entry = {"derivation": "measured" if source in ("PerfMon", "PerfDiag") and leaf != "ReadDuration" else "derived",
                  "class": "health", "datatype": datatype, "cadence": cadence, "raw": source + ": " + raw}
         if units is not None:
             entry["units"] = units
@@ -1936,7 +1960,7 @@ DEFINE ROUTE S7PLC01PN WITH TYPE SIEMENS_S7
     ADD EVENT ReadPerfHealth
         WITH SOURCE_TOPIC "siemens/site01/PLC01/PN/PerfHealth/read"
         WITH DESTINATION_TOPIC "siemens/site01/PLC01/PN/PerfHealth/raw"
-        WITH QUERY "{operation: READ, address: DB882.DBD0, data_type: DWORD, count: 11}"
+        WITH QUERY "{operation: READ, address: DB882.DBD0, data_type: DWORD, count: 13}"
 ```
 
 ## Storage
@@ -2119,11 +2143,12 @@ ON TOPIC "siemens/site01/PLC01/+/+/decoded" DO
         PUBLISH TOPIC {base} + "/OB82Events" WITH (GET JSON "OB82Events" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/OB86Events" WITH (GET JSON "OB86Events" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/BootTime" WITH (GET JSON "BootTime" IN {leaves} AS STRING) RETAIN QOS1
-        PUBLISH TOPIC {base} + "/ClockSkew" WITH (GET JSON "ClockSkew" IN {leaves} AS STRING) RETAIN QOS1
     IF (GET JSON "CycleMax60s" IN {leaves} AS STRING) != "null" THEN
         PUBLISH TOPIC {base} + "/CycleMin60s" WITH (GET JSON "CycleMin60s" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/CycleAvg60s" WITH (GET JSON "CycleAvg60s" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/CycleMax60s" WITH (GET JSON "CycleMax60s" IN {leaves} AS STRING) RETAIN QOS1
+    IF (GET JSON "ClockSkew" IN {leaves} AS STRING) != "null" THEN
+        PUBLISH TOPIC {base} + "/ClockSkew" WITH (GET JSON "ClockSkew" IN {leaves} AS STRING) RETAIN QOS1
     IF (GET JSON "ReadDuration" IN {leaves} AS STRING) != "null" THEN
         PUBLISH TOPIC {base} + "/ReadDuration" WITH (GET JSON "ReadDuration" IN {leaves} AS STRING) RETAIN QOS1
     IF (GET JSON "LastFault" IN {leaves} AS STRING) != "null" THEN
@@ -2347,7 +2372,7 @@ DEFINE ROUTE S7PLC01MPI WITH TYPE SIEMENS_S7
     ADD EVENT ReadPerfHealth
         WITH SOURCE_TOPIC "siemens/site01/PLC01/MPI/PerfHealth/read"
         WITH DESTINATION_TOPIC "siemens/site01/PLC01/MPI/PerfHealth/raw"
-        WITH QUERY "{operation: READ, address: DB882.DBD0, data_type: DWORD, count: 11}"
+        WITH QUERY "{operation: READ, address: DB882.DBD0, data_type: DWORD, count: 13}"
 ```
 
 3. In the historian, name the paths in use: `UPDATE plc_registry SET paths = '{PN,MPI}' WHERE plc_id = 'acme-site01-plc01';`
