@@ -193,7 +193,7 @@ Python script count as actions):
 | `OB121Events`, `OB122Events` | 1 | | | yes | calls since the boot |
 | `LastFault` | | the fault an error OB recorded | the newest call of any error OB, in words | the newest call of any error OB, in words | |
 | `LastDiagEvent` | | yes | | | the newest diagnostic-buffer entry, with Siemens' text |
-| `Leds` | | the LEDs the CPU reports (SZL `0074`); a CPU 315-2 PN/DP: SF, RUN, STOP, FRCE, BF1, BF2 | RUN/STOP, ERROR, MAINT (`LED`) | RUN/STOP, ERROR, MAINT (`LED`) | the CPU's LEDs, one text: `<name> <state>, …`; a state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown` |
+| `Leds` | | the LEDs the CPU reports (SZL `0074`); a CPU 315-2 PN/DP: SF, RUN, STOP, FRCE, BF1, BF2 | RUN, STOP, ERROR, MAINT (`LED`; the two-colour RUN/STOP LED as RUN and STOP) | RUN, STOP, ERROR, MAINT (`LED`) | the CPU's LEDs, one text: `<name> <state>, …`; a state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown` |
 | `BootTime` | | yes | yes | yes | the last start to RUN |
 | `ReadDuration` | ms | yes | yes | yes | the last whole read of `DB_PerfMon` |
 | `ClockSkew` | s | yes | yes | yes | the broker's time minus the newest record's stamp |
@@ -326,8 +326,8 @@ environment (`TIMESCALE_HOST`, `TIMESCALE_DB`, `GRAFANA_READER_USER`, `GRAFANA_R
 - **A *Software (all)* download reinitializes the kit's DBs**: the restart count starts again at 1. *Retain* covers a
   power loss and a STOP to RUN, not a reinitialization.
 - **NTP** brings the stamps within 0.05 s of the broker's clock.
-- **The LEDs followed a real fault (2026-12-07):** with an I/O station pulled, `Leds` read `RUN/STOP green, ERROR red
-  flashing, MAINT off`; in the STOP after it `RUN/STOP yellow, ERROR unknown, MAINT unknown`; then green again.
+- **The LEDs followed a real fault (2026-12-07):** with an I/O station pulled, `Leds` read `RUN green, STOP off, ERROR red
+  flashing, MAINT off`; in the STOP after it `RUN off, STOP yellow, ERROR unknown, MAINT unknown`; then green again.
 - The program cannot read the diagnostic buffer on this family, and this CPU refuses it to an outside S7 reader too.
 
 Not yet exercised on a CPU: the records of OB80, OB82 and OB121, and the module states.

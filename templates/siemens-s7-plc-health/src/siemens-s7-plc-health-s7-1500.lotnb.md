@@ -90,7 +90,7 @@ the broker's time for what the broker derives), `datatype`, `status`, `units` on
 | `OB80Events`, `OB82Events`, `OB86Events`, `OB83Events`, `OB121Events`, `OB122Events` | 1 | calls of each error OB since the boot |
 | `LastFault` | | the newest error-OB call in words: OB, Siemens' meaning of its codes, block and address, calls since the boot |
 | `BootTime` | | when the CPU last went to RUN |
-| `Leds` | | the CPU's LEDs as it reports them, one text: `RUN/STOP green, ERROR off, MAINT off`. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`. While `CpuScanning` is false, RUN and STOP are derived and the rest is `unknown` (status `Uncertain`): the program reads the LEDs, so in STOP the DB holds RUN's picture |
+| `Leds` | | the CPU's LEDs as it reports them, one text: `RUN green, STOP off, ERROR off, MAINT off`. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`. While `CpuScanning` is false, RUN and STOP are derived and the rest is `unknown` (status `Uncertain`): the program reads the LEDs, so in STOP the DB holds RUN's picture |
 | `ReadDuration` | ms | the last whole read of `DB_PerfMon` |
 | `ClockSkew` | s | the broker's time minus the newest record's stamp |
 | `CpuScanning` | | false once the record counter has not moved for 10 s: the CPU is in STOP |
@@ -807,7 +807,12 @@ LED_300 = {0x01: ("SF", "red"), 0x02: ("INTF", "red"), 0x03: ("EXTF", "red"), 0x
            0x80: ("IF", "on"), 0x81: ("UF", "on"), 0x82: ("MF", "on"), 0x83: ("CF", "on"), 0x84: ("TF", "on")}
 # S7-1500/1200: the LED instruction's RET_VAL per LED, colour 1 and colour 2 of each as the CPU's front shows them.
 LED_1500 = (("RUN/STOP", "green", "yellow"), ("ERROR", "red", "red"), ("MAINT", "yellow", "yellow"))
-LED_STOPPED = {"RUN": "off", "STOP": "yellow", "RUN/STOP": "yellow"}   # what a CPU that does not scan shows, derived
+# The front's RUN/STOP is ONE two-colour LED. "RUN/STOP green" left an operator asking which of the two it is (the owner,
+# 2026-12-07), so the leaf gives it as RUN and STOP, the way an S7-300 has them: green = RUN lit, yellow = STOP lit.
+# RET_VAL -> (RUN, STOP); alternating is both flashing (startup).
+RUN_STOP = {1: ("off", "off"), 2: ("green", "off"), 3: ("off", "yellow"), 4: ("green flashing", "off"),
+            5: ("off", "yellow flashing"), 6: ("green flashing", "yellow flashing")}
+LED_STOPPED = {"RUN": "off", "STOP": "yellow"}   # what a CPU that does not scan shows, derived
 
 
 def _leds_300(led_count, led_hex):
@@ -826,9 +831,14 @@ def _leds_300(led_count, led_hex):
 
 def _leds_1500(values):
     """[(name, state)] from DB_PerfDiag layout 2's Led[0..2], the LED instruction's RET_VAL: 1 off, 2/3 on in colour
-    1/2, 4/5 flashing in colour 1/2, 6 alternating; anything else (negative = refused, 9 = no such LED) is unknown."""
+    1/2, 4/5 flashing in colour 1/2, 6 alternating; anything else (negative = refused, 9 = no such LED) is unknown.
+    The two-colour RUN/STOP LED comes out as RUN and STOP (RUN_STOP)."""
     leds = []
     for (name, first, second), value in zip(LED_1500, values or ()):
+        if name == "RUN/STOP":
+            run, stop = RUN_STOP.get(value, ("unknown", "unknown"))
+            leds += [("RUN", run), ("STOP", stop)]
+            continue
         state = {1: "off", 2: first, 3: second, 4: first + " flashing", 5: second + " flashing", 6: "alternating"}.get(value, "unknown")
         leds.append((name, state))
     return leds

@@ -1,6 +1,6 @@
 # Verification
 
-Run 2026-12-07 00:39 UTC on a fresh `coreflux/coreflux-mqtt-broker:2.22.0` broker
+Run 2026-12-07 13:09 UTC on a fresh `coreflux/coreflux-mqtt-broker:2.22.0` broker
 (`sha256:704360cfb20d…`, durability on, default accounts) in local Docker,
 by the template's maintainers. The run deploys every code cell in notebook order (Rules last),
 runs the simulator, then checks what arrives on the wire with an MQTT 5 observer.
@@ -78,10 +78,10 @@ runs the simulator, then checks what arrives on the wire with an MQTT 5 observer
 | A1 | route S7PLC01PN connected (the S7 routes by the mock's host name) | PASS | Connected/Green, errors {'total': 0, 'consecutive': 0, 'rate': 0} |
 | A1 | route S7PLC02PN connected (the S7 routes by the mock's host name) | PASS | Connected/Green, errors {'total': 0, 'consecutive': 0, 'rate': 0} |
 | A1 | route S7Store connected (the S7 routes by the mock's host name) | PASS | Connected/Green, errors {'total': 0, 'consecutive': 0, 'rate': 0} |
-| A2 | PLC01: all three DBs read whole over PN, none failed, each with a duration | PASS | PN PerfDiag 3 0 5; PN PerfHealth 4 0 8; PN PerfMon 3 0 11 |
-| A3 | PLC01: one-second records stored contiguous, each once; the previous boot's slots offered and refused | PASS | 89 rows, seq 1..89, 15 refused as newer than the header |
-| A2 | PLC02: all three DBs read whole over PN, none failed, each with a duration | PASS | PN PerfDiag 3 0 3; PN PerfHealth 4 0 16; PN PerfMon 3 0 20 |
-| A3 | PLC02: one-second records stored contiguous, each once; the previous boot's slots offered and refused | PASS | 88 rows, seq 1..88, 15 refused as newer than the header |
+| A2 | PLC01: all three DBs read whole over PN, none failed, each with a duration | PASS | PN PerfDiag 3 0 6; PN PerfHealth 4 0 12; PN PerfMon 3 0 14 |
+| A3 | PLC01: one-second records stored contiguous, each once; the previous boot's slots offered and refused | PASS | 88 rows, seq 1..88, 15 refused as newer than the header |
+| A2 | PLC02: all three DBs read whole over PN, none failed, each with a duration | PASS | PN PerfDiag 3 0 3; PN PerfHealth 4 0 16; PN PerfMon 3 0 16 |
+| A3 | PLC02: one-second records stored contiguous, each once; the previous boot's slots offered and refused | PASS | 87 rows, seq 1..87, 15 refused as newer than the header |
 | A4 | PLC01 (S7-300): the diagnostic buffer stored with Siemens' texts, the STOP cause of the restart named | PASS | 0x4301 Mode transition from STOP to STARTUP / 0x4304; 0x4302 Mode transition from STARTUP to RUN / - |
 | A5 | plc_cycle keeps the PLCs apart: CommLoad NULL on the S7-300 (it sends -1), RT_INFO's on the S7-1500 | PASS | acme-site01-plc01=NULL,acme-site01-plc02=3.0 |
 | A6 | PLC02 (S7-1500): OB122's newest call per read, the count rising (the mock calls it ~2,000 times a second) | PASS | 3/t |
@@ -89,30 +89,30 @@ runs the simulator, then checks what arrives on the wire with an MQTT 5 observer
 | A7b | a classic OB122 through the notebook's decoder and plc_ingest() as uns_writer: block, I/O area and access type, address | PASS | OB122 classic 16#42 I/O access error, reading / FC 72 / I/O area, word access / 256 |
 | A8 | plc_latest: one row per PLC, with its family | PASS | acme-site01-plc01 s7-300, acme-site01-plc02 s7-1500 |
 | A21 | uns_writer cannot read the history or the text tables | PASS | ERROR:  permission denied for table plc_cycle; ERROR:  permission denied for table plc_event_text; ERROR:  permission denied for table plc_ob_call |
-| A22 | grafana_reader reads the history, the fleet view and the texts, and cannot write | PASS | 177, 2, 8, 2, 6, 2 |
+| A22 | grafana_reader reads the history, the fleet view and the texts, and cannot write | PASS | 175, 2, 8, 2, 6, 2 |
 | A9 | PLC01: every leaf of its family retained under PN for a fresh subscriber, nothing under another path | PASS | 19 leaves + _asset |
 | A9b | PLC01: _nameplate retained once per PLC, vendor and model, the firmware as the CPU reports it or as configured, nothing that locates it | PASS | {"schemaVersion": 1, "deviceTag": "PLC01", "ManufacturerName": "Siemens", "ManufacturerProductDesignation": "CPU 315-2 PN/DP", "ProductArticleNumberOfManufactur |
 | A10 | PLC01: each leaf the five-key envelope (units on numbers only), ISO-8601 UTC | PASS |  |
 | A11 | PLC01: _asset names the route, the model and every leaf | PASS | {"kind": "native-route", "route": "S7PLC01PN", "endpoint": "192.168.1.10:102", "via": "the CPU's own PN port", "raw": "siemens/site01/PLC01/ |
 | A12 | PLC01: CpuScanning true, Health ok, DeviceStatus online | PASS | {'CpuScanning': True, 'Health': 'ok', 'DeviceStatus': 'online'} |
-| A13 | PLC01: CycleMax carries the PLC's stamp of a stored record | PASS | 2026-12-07T00:30:09.309Z, 1 record |
+| A13 | PLC01: CycleMax carries the PLC's stamp of a stored record | PASS | 2026-12-07T13:00:38.477Z, 1 record |
 | A9 | PLC02: every leaf of its family retained under PN for a fresh subscriber, nothing under another path | PASS | 21 leaves + _asset |
 | A9b | PLC02: _nameplate retained once per PLC, vendor and model, the firmware as the CPU reports it or as configured, nothing that locates it | PASS | {"schemaVersion": 1, "deviceTag": "PLC02", "ManufacturerName": "Siemens", "ManufacturerProductDesignation": "CPU 1511-1 PN", "ProductArticleNumberOfManufacturer |
 | A10 | PLC02: each leaf the five-key envelope (units on numbers only), ISO-8601 UTC | PASS |  |
 | A11 | PLC02: _asset names the route, the model and every leaf | PASS | {"kind": "native-route", "route": "S7PLC02PN", "endpoint": "192.168.1.20:102", "via": "the CPU's own PN port", "raw": "siemens/site01/PLC02/ |
 | A12 | PLC02: CpuScanning true, Health ok, DeviceStatus online | PASS | {'CpuScanning': True, 'Health': 'ok', 'DeviceStatus': 'online'} |
-| A13 | PLC02: CycleMax carries the PLC's stamp of a stored record | PASS | 2026-12-07T00:30:38.279Z, 1 record |
-| A15c | the fleet panel's data, built from the UNS: one row per PLC and path with its vendor, CPU state and LEDs, the summary, the Grafana links | PASS | [('PLC01', '🟢 RUN', 'SF off, BF1 off, BF2 red flashing, MAINT off, RUN green, STOP off'), ('PLC02', '🟢 RUN', 'RUN/STOP green, ERROR off, MAINT off')] {'plcs': 2, 'paths': 2, 'running': 2, 'attention': |
-| A14 | PLC01: CommLoad -1 with status Bad; LastDiagEvent with Siemens' text; LastFault from DB_PerfDiag | PASS | {'value': -1.0, 'timestamp': '2026-12-07T00:30:09.309Z', 'datatype': 'number', 'status': 'Bad', 'units': '%'} / 0x4302, Mode transition from STARTUP to RUN / OB80, event class 0x39, fault id 0x01 |
-| A15 | PLC02: LastFault the newest error-OB call in words, OB122Events counting the flood, CommLoad from RT_INFO | PASS | {'LastFault': 'OB122, fault id 0x42 I/O access error, reading, FC 72, area 0x01 Direct (peripheral) access to inputs, 168881 calls since the boot', 'OB122Events': 168881, 'OB83Events': 0, 'CommLoad':  |
-| A15b | Leds: the S7-300's LEDs by name from SZL 0x0074 (the mock lights BF2 flashing), the S7-1500's three from LED | PASS | ('SF off, BF1 off, BF2 red flashing, MAINT off, RUN green, STOP off', 'RUN/STOP green, ERROR off, MAINT off') |
+| A13 | PLC02: CycleMax carries the PLC's stamp of a stored record | PASS | 2026-12-07T13:01:07.489Z, 1 record |
+| A15c | the fleet panel's data, built from the UNS: one row per PLC and path with its vendor, CPU state and LEDs, the summary, the Grafana links | PASS | [('PLC01', '🟢 RUN', 'SF off, BF1 off, BF2 red flashing, MAINT off, RUN green, STOP off'), ('PLC02', '🟢 RUN', 'RUN green, STOP off, ERROR off, MAINT off')] {'plcs': 2, 'paths': 2, 'running': 2, 'attent |
+| A14 | PLC01: CommLoad -1 with status Bad; LastDiagEvent with Siemens' text; LastFault from DB_PerfDiag | PASS | {'value': -1.0, 'timestamp': '2026-12-07T13:00:38.477Z', 'datatype': 'number', 'status': 'Bad', 'units': '%'} / 0x4302, Mode transition from STARTUP to RUN / OB80, event class 0x39, fault id 0x01 |
+| A15 | PLC02: LastFault the newest error-OB call in words, OB122Events counting the flood, CommLoad from RT_INFO | PASS | {'LastFault': 'OB122, fault id 0x42 I/O access error, reading, FC 72, area 0x01 Direct (peripheral) access to inputs, 155481 calls since the boot', 'OB122Events': 155481, 'OB83Events': 0, 'CommLoad':  |
+| A15b | Leds: the S7-300's LEDs by name from SZL 0x0074 (the mock lights BF2 flashing), the S7-1500's three from LED | PASS | ('SF off, BF1 off, BF2 red flashing, MAINT off, RUN green, STOP off', 'RUN green, STOP off, ERROR off, MAINT off') |
 | A16 | PLC01: echo action stopped → Health stalled; back → ok; the PLC counted the loss | PASS | stalled then ok, PLC Losses 1 |
 | A17 | PLC02: a wrong value written to Echo → Health corrupt, the PLC counted BadEcho | PASS | corrupt, BadEcho 1 |
-| A18b | STOP: Leds gives RUN and STOP derived and every other LED unknown, not the picture the DB holds from RUN | PASS | {'acme/site01/Automation/PLC01': 'SF unknown, BF1 unknown, BF2 unknown, MAINT unknown, RUN off, STOP yellow', 'acme/site01/Automation/PLC02': 'RUN/STOP yellow, ERROR unknown, MAINT unknown'} |
+| A18b | STOP: Leds gives RUN and STOP derived and every other LED unknown, not the picture the DB holds from RUN | PASS | {'acme/site01/Automation/PLC01': 'SF unknown, BF1 unknown, BF2 unknown, MAINT unknown, RUN off, STOP yellow', 'acme/site01/Automation/PLC02': 'RUN off, STOP yellow, ERROR unknown, MAINT unknown'} |
 | A18 | STOP: CpuScanning false on both PLCs, both still online, Health unknown | PASS | CpuScanning [False, False], DeviceStatus ['online', 'online'], Health ['unknown', 'unknown'] |
 | A19 | RUN again: CpuScanning true on both; Health judged again | PASS | CpuScanning [True, True], PLC01 Health ok |
-| A20 | PLC01: every verdict change in plc_state_change (online, the faults, STOP and RUN) | PASS | uScanning ->true; PN Health ->ok; PN DeviceStatus ->online; PN Health ok>stalled; PN Health stalled>ok; PN CpuScanning true>false; PN Health ok>unknown; PN CpuScanning false>true; PN Health unknown>ok |
-| A20 | PLC02: every verdict change in plc_state_change (online, the faults, STOP and RUN) | PASS | PN CpuScanning ->true; PN DeviceStatus ->online; PN Health ->ok; PN Health ok>corrupt; PN CpuScanning true>false; PN Health corrupt>unknown; PN CpuScanning false>true; PN Health unknown>corrupt |
+| A20 | PLC01: every verdict change in plc_state_change (online, the faults, STOP and RUN) | PASS | viceStatus ->online; PN Health ->ok; PN CpuScanning ->true; PN Health ok>stalled; PN Health stalled>ok; PN CpuScanning true>false; PN Health ok>unknown; PN CpuScanning false>true; PN Health unknown>ok |
+| A20 | PLC02: every verdict change in plc_state_change (online, the faults, STOP and RUN) | PASS | PN DeviceStatus ->online; PN Health ->ok; PN CpuScanning ->true; PN Health ok>corrupt; PN CpuScanning true>false; PN Health corrupt>unknown; PN CpuScanning false>true; PN Health unknown>corrupt |
 | G1 | Grafana: the datasource (uid timescale-edge) connects as grafana_reader | PASS | Database Connection OK |
 | G2 | Grafana: the fleet and both family dashboards provisioned, the alert rules loaded | PASS | dashboards ['plc-detail-s7-1200', 'plc-detail-s7-1500', 'plc-detail-s7-300', 'plc-fleet'], 27 rules |
 | G3 | Grafana: no error in its log after the run's faults | PASS | 0 errors (in the notes below) |
@@ -120,21 +120,21 @@ runs the simulator, then checks what arrives on the wire with an MQTT 5 observer
 | L3 | the S7-300 notebook alone fits Community | PASS | 2 connectors, 13 actions {'regular': 7, 'routeEvents': 5, 'pythonScripts': 1} |
 | C1 | the second path deployed as documented: PLCS edited, route S7PLC01MPI, the registry's paths | PASS | edit True, decoder Python script 'S7PerfDecode' added succe, route Connector 'S7PLC01MPI' added successfully!, sql  |
 | L4 | the S7-300 notebook with its second path fits Community alone (3 connectors) | PASS | 3 connectors, 17 actions {'regular': 7, 'routeEvents': 9, 'pythonScripts': 1} |
-| C2 | PLC01: all three DBs read over MPI and over PN, none failed | PASS | MPI PerfDiag 2 0; MPI PerfHealth 2 0; MPI PerfMon 3 0; PN PerfDiag 2 0; PN PerfHealth 2 0; PN PerfMon 2 0 |
-| C3 | the same records arrived over both paths, byte-identical, each stored once | PASS | 108 records on both paths, 0 differ |
+| C2 | PLC01: all three DBs read over MPI and over PN, none failed | PASS | MPI PerfDiag 2 0; MPI PerfHealth 3 0; MPI PerfMon 2 0; PN PerfDiag 2 0; PN PerfHealth 2 0; PN PerfMon 2 0 |
+| C3 | the same records arrived over both paths, byte-identical, each stored once | PASS | 87 records on both paths, 0 differ |
 | C4 | the MPI branch of the UNS: CpuScanning true, Health ok, DeviceStatus online; PN's Health still ok | PASS | MPI {'CpuScanning': True, 'Health': 'ok', 'DeviceStatus': 'online'}, PN Health ok |
 | C5 | plc_registry names both paths, in PLCS order | PASS | {PN,MPI} |
 | D1 | Community refuses a fourth connector: the S7-300 with its second path and the S7-1500 do not fit one broker together | PASS | Tier limit exceeded: Maximum allowed connectors are 3. Please contact Coreflux: <a href="https://coreflux.org/contact">Coreflux</a> / {'message': 'Connector lim |
 | D2 | the PLC gone: DeviceStatus stale on both paths | PASS | {'PN': 'stale', 'MPI': 'stale'} |
 | L5 | the S7-300 notebook and the simulator fit Community | PASS | 1 connectors, 13 actions {'regular': 10, 'routeEvents': 1, 'pythonScripts': 2} |
 | L6 | both family notebooks and the simulator fit Community | PASS | 1 connectors, 19 actions {'regular': 16, 'routeEvents': 1, 'pythonScripts': 2} |
-| S1 | simulator, PLC01 (S7-300): every leaf, CycleAvg about 0.48 ms, CommLoad -1, the buffer's newest entry in words, all well | PASS | {'CycleMin': 0.41, 'CycleAvg': 0.517, 'CycleMax': 2.0, 'CycleMin60s': 0.41, 'CycleAvg60s': 0.508, 'CycleMax60s': 2.0, 'CommLoad': -1.0, 'OB80Events': 0, 'OB82Events': 0, 'OB86Events': 0, 'CpuScanning' |
+| S1 | simulator, PLC01 (S7-300): every leaf, CycleAvg about 0.48 ms, CommLoad -1, the buffer's newest entry in words, all well | PASS | {'CycleMin': 0.41, 'CycleAvg': 0.511, 'CycleMax': 2.0, 'CycleMin60s': 0.41, 'CycleAvg60s': 0.512, 'CycleMax60s': 3.1, 'CommLoad': -1.0, 'OB80Events': 0, 'OB82Events': 0, 'OB86Events': 0, 'CpuScanning' |
 | S2 | simulator, PLC02 (S7-1500): every leaf, CycleAvg about 20 ms, CommLoad about 6 %, OB122 counting, LastFault in words | PASS | {'CycleMin': 17.6, 'CycleAvg': 21.991, 'CycleMax': 25.991, 'CycleMin60s': 17.6, 'CycleAvg60s': 21.243, 'CycleMax60s': 28.805, 'CommLoad': 6.7, 'OB80Events': 0, 'OB82Events': 1, 'OB86Events': 0, 'CpuSc |
 | S3 | simulator: each leaf the five-key envelope | PASS |  |
-| S4 | simulator → historian: one-second records of both PLCs, contiguous, no failed read | PASS | acme-site01-plc01 58 58, acme-site01-plc02 59 59; 0 failed reads |
+| S4 | simulator → historian: one-second records of both PLCs, contiguous, no failed read | PASS | acme-site01-plc01 68 68, acme-site01-plc02 59 59; 0 failed reads |
 | S5 | simulator → historian: PLC02's error-OB calls in words (classic OB82, OB122), PLC01's buffer entries with text | PASS | OB122 S7-1500 I/O access error, reading / OB82 classic Diagnostic interrupt, incoming event: a problem, or a component requires maintenance # 0x4301 Mode transition from STOP to STARTUP / 0x4302 Mode  |
 | S6 | simulator STOP (mode topic): CpuScanning false, Health unknown, the path still online | PASS | False, unknown, online |
-| S7 | simulator RUN: CpuScanning true, a new BootTime, the STOP entry (0x4304) in the historian's diagnostic buffer | PASS | True, BootTime 2026-12-07T00:36:31.972Z → 2026-12-07T00:38:21.860Z, 0x4304 rows 1 |
+| S7 | simulator RUN: CpuScanning true, a new BootTime, the STOP entry (0x4304) in the historian's diagnostic buffer | PASS | True, BootTime 2026-12-07T13:07:00.873Z → 2026-12-07T13:09:00.750Z, 0x4304 rows 1 |
 | S8 | simulator: the echo action stopped → Health stalled, back → ok | PASS | stalled, ok |
 
 ## Runtime errors (broker log)
