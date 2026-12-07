@@ -1,10 +1,13 @@
-# Building these templates together
+# An open call: build this knowledge with us
 
 These templates come from machines we run. That is their strength and their limit: we can only
 measure what stands on our bench. If you work with PLCs, sensors or brokers every day, you have
-hardware, firmware and failure cases we have never seen. This page says how to add what you know.
+hardware, firmware and failure cases we have never seen.
 
-Nobody is asked for free work here. A contribution can be five minutes: one fact from your bench.
+So this is an open call to OT and automation engineers: join, take part, and help improve and
+extend what is written down here. The aim is shared knowledge that the next engineer can rely on,
+whichever vendor's controller is in the cabinet. Taking part can be five minutes: one fact from
+your bench.
 
 ## Small ways in
 
@@ -44,8 +47,10 @@ addresses and people's names from every export, payload and screenshot before yo
 
 ## Credit
 
-A contribution that is measured is named in the template: the device you ran it on goes into its
-list of proven hardware with your GitHub name, unless you ask us not to.
+What you measure stays yours in the record. The device you ran a template on goes into that
+template's list of proven hardware together with your GitHub user name (the account that opened
+the issue or the pull request), so readers see who proved what. Tell us if you prefer not to be
+named.
 
 ## Where to talk
 

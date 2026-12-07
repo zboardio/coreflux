@@ -354,9 +354,9 @@ millisecond; with NTP, records within a second of their stamp.
 
 ## Help wanted
 
-PLC health is too wide a field for one bench. This kit is proven on the CPUs listed under *Measured*, and everything
-else is open. If you have one of these in front of you, a few minutes of your time closes a gap for everyone who comes
-after you. How to report what you see: [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
+PLC health is too wide a field for one bench, so this is an open call: join, take part, and help improve and extend what
+is known here. The kit is proven on the CPUs listed under *Measured*, and everything else is open. If you have one of
+these in front of you, a few minutes of your time closes a gap for everyone who comes after you. How to report what you see: [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
 
 | What we have not covered | What would help |
 |---|---|

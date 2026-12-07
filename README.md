@@ -35,9 +35,9 @@ The templates are also submitted to the community gallery at
 
 ## Contributing
 
-These templates come from the machines we run, so they cover what stands on our bench. If you
-have a device, a firmware or a failure case we have not seen, tell us what it reports: that is
-already a contribution. [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the small ways in and how to
+These templates come from the machines we run, so they cover what stands on our bench. This is
+an open call to join and take part: if you have a device, a firmware or a failure case we have
+not seen, tell us what it reports. That already improves and extends what is known here. [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the small ways in and how to
 report a measurement. Issues and pull requests are welcome on
 [this repository](https://github.com/zboardio/coreflux).
 
