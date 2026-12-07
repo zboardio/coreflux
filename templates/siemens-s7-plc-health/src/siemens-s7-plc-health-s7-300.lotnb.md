@@ -90,7 +90,7 @@ numbers:
 | `LastFault` | | the last fault an error OB recorded: OB, event class, fault id |
 | `LastDiagEvent` | | the newest diagnostic-buffer entry: its event ID with Siemens' text, and for a restart the cause of the STOP before it |
 | `BootTime` | | when the CPU last went to RUN |
-| `Leds` | | the CPU's LEDs as it reports them, one text: `SF off, BF1 off, MAINT off, RUN green, STOP off`. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`. While `CpuScanning` is false, RUN and STOP are derived and the rest is `unknown` (status `Uncertain`): the program reads the LEDs, so in STOP the DB holds RUN's picture |
+| `Leds` | | the CPU's LEDs as it reports them, one text: `SF off, RUN green, STOP off, FRCE off, BF1 off, BF2 off`. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`. While `CpuScanning` is false, RUN and STOP are derived and the rest is `unknown` (status `Uncertain`): the program reads the LEDs, so in STOP the DB holds RUN's picture |
 | `ReadDuration` | ms | the last whole read of `DB_PerfMon` |
 | `ClockSkew` | s | the broker's time minus the newest record's stamp |
 | `CpuScanning` | | false once the record counter has not moved for 10 s: the CPU is in STOP |

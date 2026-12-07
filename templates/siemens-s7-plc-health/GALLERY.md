@@ -34,7 +34,7 @@ It is the pattern we run on a real CPU 315-2 PN/DP, read over PN and MPI at once
 - **Nothing lost between reads:** a ring of 120 one-second records, read whole every 30 s, so a gap in the reads of up to 90 s loses nothing; a read that is not atomic is handled by a read contract that refuses half-written and stale records and counts each refusal.
 - **Error OBs counted, not sampled:** OB80, OB82 and OB86 on an S7-300; OB80, OB82, OB83 and OB86 on an S7-1200; OB80, OB82, OB83, OB86, OB121 and OB122 on an S7-1500, each with its newest start information in Siemens' words, in both the S7-1500 and the classic S7-300/400 form.
 - **The diagnostic buffer with Siemens' texts** on an S7-300: the newest ten entries, and for a restart the cause of the STOP before it.
-- **The CPU's LEDs, by name:** SF, BF, MAINT, RUN and STOP on an S7-300; RUN/STOP, ERROR and MAINT on an S7-1200 or S7-1500, one text leaf per PLC with colour and flashing. In STOP it shows only what can be known from outside.
+- **The CPU's LEDs, by name:** SF, RUN, STOP, FRCE, BF1 and BF2 on a CPU 315-2 PN/DP (each S7-300 reports its own set); RUN/STOP, ERROR and MAINT on an S7-1200 or S7-1500, one text leaf per PLC with colour and flashing. In STOP it shows only what can be known from outside.
 - **A live fleet panel in the Hub:** every PLC and path in one table, worst first, with the CPU state, the LEDs, the health loop and the newest fault, built from the UNS and not from the database. A new PLC appears in it by publishing.
 - **A health loop per path:** the PLC's `Life` byte comes back as `Echo`; the PLC moves on only when it sees its value return, so a dead action, a refused write or a second writer shows even while the reads look healthy.
 - **STOP seen from outside:** the DBs stay readable in STOP, so a frozen record counter with the path still online means the CPU is not scanning.
@@ -106,7 +106,7 @@ All under `acme/site01/Automation/<PLC>/PN/`, retained, each the five-key envelo
 - `CommLoad`: %, from `RT_INFO` on an S7-1500; -1 with status Bad on an S7-300 or S7-1200, which have none.
 - `OB80Events`, `OB82Events`, `OB86Events`; on an S7-1200 and S7-1500 `OB83Events`; on an S7-1500 `OB121Events`, `OB122Events`: calls since the boot.
 - `LastFault`: the newest error-OB call in words. `LastDiagEvent`, S7-300 only: the newest buffer entry with Siemens' text.
-- `Leds`: the CPU's LEDs as it reports them, one text, for example `SF off, BF1 off, MAINT off, RUN green, STOP off` on an S7-300 or `RUN/STOP green, ERROR off, MAINT off` on an S7-1200 or S7-1500. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`.
+- `Leds`: the CPU's LEDs as it reports them, one text, for example `SF off, RUN green, STOP off, FRCE off, BF1 off, BF2 off` on an S7-300 or `RUN/STOP green, ERROR off, MAINT off` on an S7-1200 or S7-1500. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`.
 - `BootTime`, `ReadDuration` in ms, `ClockSkew` in s.
 - `CpuScanning`: false once `Seq` has not moved for 10 s.
 - `Health`: `ok`, `stalled`, `corrupt` for 300 s after a wrong echo, `unknown` while the CPU is not scanning.
