@@ -90,6 +90,7 @@ the broker's time for what the broker derives), `datatype`, `status`, `units` on
 | `OB80Events`, `OB82Events`, `OB86Events`, `OB83Events`, `OB121Events`, `OB122Events` | 1 | calls of each error OB since the boot |
 | `LastFault` | | the newest error-OB call in words: OB, Siemens' meaning of its codes, block and address, calls since the boot |
 | `BootTime` | | when the CPU last went to RUN |
+| `Leds` | | the CPU's LEDs as it reports them, one text: `RUN/STOP green, ERROR off, MAINT off`. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`. While `CpuScanning` is false, RUN and STOP are derived and the rest is `unknown` (status `Uncertain`): the program reads the LEDs, so in STOP the DB holds RUN's picture |
 | `ReadDuration` | ms | the last whole read of `DB_PerfMon` |
 | `ClockSkew` | s | the broker's time minus the newest record's stamp |
 | `CpuScanning` | | false once the record counter has not moved for 10 s: the CPU is in STOP |
@@ -459,6 +460,7 @@ LEAVES = {
     "ClockSkew": ("s", "number", 30, "PerfMon", "read time - newest record stamp"),
     "LastFault": (None, "string", 30, "PerfDiag", "fault"),
     "LastDiagEvent": (None, "string", 30, "PerfDiag", "entries[newest]"),
+    "Leds": (None, "string", 30, "PerfDiag", "the CPU's LEDs as it reports them, '<name> <colour>[ flashing]' each; RUN and STOP derived while CpuScanning is false"),
     "CpuScanning": (None, "boolean", 5, "PerfMon/Seq", "Seq moved within %d s" % FROZEN_S),
     "Health": (None, "string", 15, "PerfHealth", "slots.<path>: healthy, age_s, bad_echo; unknown while CpuScanning is false"),
     "DeviceStatus": (None, "string", 10, "lastOk", "age of the last good read or heartbeat on this path"),
@@ -482,7 +484,7 @@ STATE_SIGNALS = ("CpuScanning", "DeviceStatus", "Health")
 # nowhere else, and the bridge's mapping list is checked against this tuple.
 PUBLIC_LEAVES = ("CycleMin", "CycleAvg", "CycleMax", "CycleMin60s", "CycleAvg60s", "CycleMax60s", "CommLoad",
                  "OB80Events", "OB82Events", "OB86Events", "OB83Events", "OB121Events", "OB122Events",
-                 "BootTime", "ClockSkew", "ReadDuration", "LastFault", "LastDiagEvent",
+                 "BootTime", "ClockSkew", "ReadDuration", "LastFault", "LastDiagEvent", "Leds",
                  "CpuScanning", "Health", "DeviceStatus")
 NAMEPLATE = "_nameplate"
 
@@ -543,12 +545,13 @@ def _grade(row):
     return "good"
 
 
-def fleet(plc, via, device, scan, health, cyc_avg, cyc_max, boot, fault, kept, grafana="", plate="", now=None):
+def fleet(plc, via, device, scan, health, cyc_avg, cyc_max, boot, fault, kept, grafana="", plate="", leds="", now=None):
     """One PLC path's row merged into the kept fleet. Returns, each a finished string: the new state; the rows worst
     first (a JSON array for a table, every state with its colour mark); a summary (counts and the time, for value tiles);
     one status line, opening with its colour mark (a text component's colour is not applied by Hub 2.12.0, measured), and
     its colour name; and the links to each PLC's page in Grafana (markdown), when grafana is a base URL. plate is the PLC's
-    retained _nameplate: its vendor leads the row (2026-11-23), "-" until the first one arrives."""
+    retained _nameplate: its vendor leads the row (2026-11-23), "-" until the first one arrives. leds is the path's
+    retained Leds leaf (2026-12-07): its text is the row's LED column, "-" until one arrives, unknown while not online."""
     now = time.time() if now is None else float(now)
     rows = _load(kept)
     scanning, dev = _value(scan), _value(device) or "unknown"
@@ -557,6 +560,7 @@ def fleet(plc, via, device, scan, health, cyc_avg, cyc_max, boot, fault, kept, g
         "vendor": str(_load(plate).get("ManufacturerName") or "-"), "plc": plc, "path": via, "device": dev,
         "cpu": ("RUN" if scanning is True else ("not scanning" if scanning is False else "unknown")) if online else "unknown",
         "health": (_value(health) or "-") if online else "unknown",
+        "leds": str(_value(leds) or "-") if online else "unknown",
         "cycle_avg_ms": _num(_value(cyc_avg)), "cycle_max_ms": _num(_value(cyc_max)),
         "boot": _short_iso(_value(boot)), "last_fault": str(_value(fault) or "-")[:90], "at": now}
     table = []
@@ -566,7 +570,7 @@ def fleet(plc, via, device, scan, health, cyc_avg, cyc_max, boot, fault, kept, g
         if age > FLEET_KEEP_S:
             continue
         if age > FLEET_SILENT_S:
-            row.update(device="silent %d s" % int(age), cpu="unknown", health="unknown")
+            row.update(device="silent %d s" % int(age), cpu="unknown", health="unknown", leds="unknown")
         table.append((key, rows[key], row, _grade(row)))
     rank = {"bad": 0, "warn": 1, "good": 2}
     table.sort(key=lambda x: (rank[x[3]], x[0]))
@@ -583,7 +587,7 @@ def fleet(plc, via, device, scan, health, cyc_avg, cyc_max, boot, fault, kept, g
     shown = []
     for key, stored, row, grade in table:
         shown.append({"state": MARK[grade], "vendor": row.get("vendor", "-"), "plc": row["plc"], "path": row["path"], "cpu": mark("cpu", row["cpu"]),
-                      "health": mark("health", row["health"]), "device": mark("device", row["device"]),
+                      "leds": row.get("leds", "-"), "health": mark("health", row["health"]), "device": mark("device", row["device"]),
                       "cycle_avg_ms": row["cycle_avg_ms"], "cycle_max_ms": row["cycle_max_ms"],
                       "boot_utc": row["boot"], "last_fault": row["last_fault"], "seen_utc": _hms(float(stored.get("at", 0)))})
     bad = [x for x in table if x[3] != "good"]
@@ -787,6 +791,61 @@ def _health(slot, state, now, scan):
     return value, json.dumps({"bad": bad, "rose": rose, "value": value})
 
 
+# The LEDs (2026-12-07), one leaf for every family and vendor: "<name> <state>, <name> <state>, ...", the names as printed on
+# the CPU's front, a state one of off, <colour>, <colour> flashing, alternating, unknown. Plain text, no JSON inside the
+# envelope's string: a table and the Hub show it as it is, and SQL splits it on ", ".
+# S7-300/400: SZL 0x0074, 4 bytes per LED: the LED's id (word, the low byte; the high byte is the rack of an H system),
+# on (byte), flashing (byte: 0 no, 1 at 2 Hz, 2 at 0.5 Hz). Ids from Siemens' description of SSL-ID W#16#xy74 (System
+# Software for S7-300/400, System and Standard Functions, 05/2010, A5E02790053-01, chapter 34.20), the colours as the CPUs'
+# fronts show them; an id not listed here is shown as LED<id> in its on/off state without a colour.
+LED_300 = {0x01: ("SF", "red"), 0x02: ("INTF", "red"), 0x03: ("EXTF", "red"), 0x04: ("RUN", "green"), 0x05: ("STOP", "yellow"),
+           0x06: ("FRCE", "yellow"), 0x07: ("CRST", "yellow"), 0x08: ("BAF", "red"), 0x09: ("USR", "yellow"), 0x0A: ("USR1", "yellow"),
+           0x0B: ("BF1", "red"), 0x0C: ("BF2", "red"), 0x0D: ("REDF", "red"), 0x0E: ("MSTR", "yellow"), 0x0F: ("RACK0", "yellow"),
+           0x10: ("RACK1", "yellow"), 0x11: ("RACK2", "yellow"), 0x12: ("IFM1F", "red"), 0x13: ("IFM2F", "red"), 0x14: ("BF3", "red"),
+           0x15: ("MAINT", "yellow"), 0x16: ("DC24V", "green"),
+           # named in the SZL's description (A5E02790053-01 chapter 34.20) without a colour we know: shown as on / off
+           0x80: ("IF", "on"), 0x81: ("UF", "on"), 0x82: ("MF", "on"), 0x83: ("CF", "on"), 0x84: ("TF", "on")}
+# S7-1500/1200: the LED instruction's RET_VAL per LED, colour 1 and colour 2 of each as the CPU's front shows them.
+LED_1500 = (("RUN/STOP", "green", "yellow"), ("ERROR", "red", "red"), ("MAINT", "yellow", "yellow"))
+LED_STOPPED = {"RUN": "off", "STOP": "yellow", "RUN/STOP": "yellow"}   # what a CPU that does not scan shows, derived
+
+
+def _leds_300(led_count, led_hex):
+    """[(name, state)] from DB_PerfDiag layout 1's LedCount and Led bytes (SZL 0x0074), in the CPU's order."""
+    try:
+        raw = bytes.fromhex(led_hex or "")
+    except ValueError:
+        return []
+    leds = []
+    for i in range(max(0, min(int(led_count or 0), int(len(raw) / 4)))):
+        led_id, on, blink = struct.unpack_from(">HBB", raw, 4 * i)
+        name, colour = LED_300.get(led_id & 0xFF, ("LED%d" % (led_id & 0xFF), "on"))
+        leds.append((name, (colour + " flashing") if blink else (colour if on else "off")))
+    return leds
+
+
+def _leds_1500(values):
+    """[(name, state)] from DB_PerfDiag layout 2's Led[0..2], the LED instruction's RET_VAL: 1 off, 2/3 on in colour
+    1/2, 4/5 flashing in colour 1/2, 6 alternating; anything else (negative = refused, 9 = no such LED) is unknown."""
+    leds = []
+    for (name, first, second), value in zip(LED_1500, values or ()):
+        state = {1: "off", 2: first, 3: second, 4: first + " flashing", 5: second + " flashing", 6: "alternating"}.get(value, "unknown")
+        leds.append((name, state))
+    return leds
+
+
+def _leds_leaf(leds, scan, now):
+    """The Leds envelope, or None when the read carries no LED. The kit reads the LEDs in the program cycle, so a CPU
+    that does not scan (scan is False) still holds what it showed in RUN: then RUN and STOP are derived (LED_STOPPED),
+    every other LED is unknown and the status is Uncertain, never RUN's stale picture (the 2026-11-11 mistake)."""
+    if not leds:
+        return None
+    if scan is False:
+        leds = [(name, LED_STOPPED.get(name, "unknown")) for name, _state in leds]
+    text = ", ".join("%s %s" % pair for pair in leds)
+    return _envelope("Leds", text, now, "Uncertain" if scan is False else "Good")
+
+
 def _diag_leaves_l2(msg, out, now, family="s7-1500"):
     """DB_PerfDiag layout 2 (S7-1500, S7-1200): LastFault from the newest call of any error OB, with its meaning; the call
     counts of the OBs DB_PerfMon does not count (EXTRA_OBS of the family), stamped with each one's newest call."""
@@ -842,7 +901,13 @@ def uns_leaves(decoded, scanning, health_1, health_2, now=None):
             out["ReadDuration"] = _envelope("ReadDuration", msg["read_ms"], now)
     elif kind == "PerfDiag" and msg.get("layout") == 2:
         _diag_leaves_l2(msg, out, now, cfg["family"])
+        leds = _leds_leaf(_leds_1500(msg.get("led")), _load(scanning).get("value"), now)
+        if leds:
+            out["Leds"] = leds
     elif kind == "PerfDiag":
+        leds = _leds_leaf(_leds_300(msg.get("led_count"), msg.get("led_hex")), _load(scanning).get("value"), now)
+        if leds:
+            out["Leds"] = leds
         firmware = firmware_of(msg.get("firmware_hex"))
         if firmware:   # not a leaf: S7PLC01Uns keeps it, S7PLC01Liveness puts it into the _nameplate (2026-11-30)
             out["firmware"] = firmware
@@ -2006,7 +2071,8 @@ this action only routes them. `Health` of the PN slot comes from the read of `DB
 `CpuScanning` is false (the loop runs in the program cycle, so nothing it shows is current in STOP), `corrupt` for
 300 s after `BadEcho` rose, `stalled` while the PLC reports no confirmation, else `ok`. A change of `Health` also goes
 to the historian. An S7-1500 has no diagnostic buffer the program can read, so there is no `LastDiagEvent`; it counts
-OB83, OB121 and OB122 as well, and `LastFault` is the newest call of any error OB, in Siemens' words.
+OB83, OB121 and OB122 as well, and `LastFault` is the newest call of any error OB, in Siemens' words. `Leds` comes
+from the same read of `DB_PerfDiag`: the three LEDs the `LED` instruction returns.
 
 **Reads:** `siemens/site01/PLC02/+/+/decoded`, the retained `CpuScanning`, the kept health state. **Writes:** the leaves
 under `acme/site01/Automation/PLC02/<path>/`, the kept `…/lastOk` and `…/PerfHealth/unsState`, `…/Transition/decoded`.
@@ -2044,6 +2110,8 @@ ON TOPIC "siemens/site01/PLC02/+/+/decoded" DO
         PUBLISH TOPIC {base} + "/OB83Events" WITH (GET JSON "OB83Events" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/OB121Events" WITH (GET JSON "OB121Events" IN {leaves} AS STRING) RETAIN QOS1
         PUBLISH TOPIC {base} + "/OB122Events" WITH (GET JSON "OB122Events" IN {leaves} AS STRING) RETAIN QOS1
+    IF (GET JSON "Leds" IN {leaves} AS STRING) != "null" THEN
+        PUBLISH TOPIC {base} + "/Leds" WITH (GET JSON "Leds" IN {leaves} AS STRING) RETAIN QOS1
     IF (GET JSON "HealthPN" IN {leaves} AS STRING) != "null" THEN
         KEEP TOPIC "siemens/site01/PLC02/PN/PerfHealth/unsState" WITH (GET JSON "stateHealthPN" IN {leaves} AS STRING)
         PUBLISH TOPIC "acme/site01/Automation/PLC02/PN/Health" WITH (GET JSON "HealthPN" IN {leaves} AS STRING) RETAIN QOS1

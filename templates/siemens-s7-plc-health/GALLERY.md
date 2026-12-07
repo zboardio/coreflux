@@ -7,33 +7,34 @@ about the template; the rest of this folder is the fuller record.
 | Field | Limit | Value |
 |---|---|---|
 | Title * | ≤ 75 | Siemens S7 PLC health: cycle times, error OBs and a health loop |
-| Short description * | ≤ 100 | Cycle times, error-OB calls and a health loop from S7-300/S7-1500 PLCs into a UNS and TimescaleDB. |
+| Short description * | ≤ 100 | Cycle times, error OBs, LEDs and a health loop from S7-300/1200/1500 PLCs to a UNS and TimescaleDB. |
 | Content | Markdown | the `## Content` section below |
 | Category | one | Manufacturing |
-| Broker version * | one | v2.22 |
+| Broker version * | one | v2.22.0 |
 | Difficulty * | one | advanced |
 | GitHub repository | optional | https://github.com/zboardio/coreflux/tree/main/templates/siemens-s7-plc-health |
-| Tags | ≤ 8 | `PLC` · `Siemens S7` · `industrial` · `health monitoring` · `uns` · `Python` · `timescaledb` · `grafana` |
+| Tags | ≤ 8 | `PLC` · `siemens-s7` · `industrial` · `health monitoring` · `uns` · `Python` · `timescaledb` · `grafana` |
 | .lotnb files | ≤ 5, ≤ 5 MB each | `siemens-s7-plc-health-s7-300.lotnb` · `siemens-s7-plc-health-s7-1500.lotnb` · `siemens-s7-plc-health-simulator.lotnb` |
 
-**Broker version:** declare **v2.22**. The notebooks need 2.22 or newer and are verified on 2.22.0. The form's choices
-seen on 2026-11-11 were `2.14.3`, `v2.2` and `v2.0`; the gallery has to offer v2.22 before this template is submitted.
-Never pick an older version to get past the form: the notebooks do not run there.
+**Broker version:** declare **v2.22.0**, which the form offers since December 2026. The notebooks need 2.22 or newer
+and are verified on 2.22.0. Never pick an older version: the notebooks do not run there.
+**Tags:** every tag is one the gallery already uses, spelled as it is there.
 
 ## Content
 
 ## Summary
 
-Health, cycle-time metrics and diagnostics from **Siemens S7 PLCs**, read with the broker's native `SIEMENS_S7` connector into a **Unified Namespace** and a TimescaleDB historian. One template, one notebook per PLC family: the **S7-300** (and the S7-400 by the same rules) and the **S7-1500**, from firmware V2.x, with no licence and no Web API in the PLC.
-A small set of blocks in the PLC measures every cycle, counts every call of each error OB with its start information, and closes one record a second in a ring. The broker reads the whole ring in one request, so nothing is lost between two reads. The PLC also shows a counter that the broker writes straight back: when the echo stops, or a wrong value comes back, you know the data path is broken although the reads look fine.
-It is the pattern we run on a real CPU 315-2 PN/DP, read over PN and MPI at once, and on a real CPU 1511-1 PN with firmware V2.6 inside an existing program, generalised to one example PLC per family.
+Health, cycle-time metrics and diagnostics from **Siemens S7 PLCs**, read with the broker's native `SIEMENS_S7` connector into a **Unified Namespace** and a TimescaleDB historian. One template for three PLC families: the **S7-300** (and the S7-400 by the same rules), the **S7-1500** from firmware V2.x, and the **S7-1200**, which uses the S7-1500 notebook with three changes. No licence and no Web API in the PLC.
+A small set of blocks in the PLC measures every cycle, counts every call of each error OB with its start information, reads the CPU's own LEDs, and closes one record a second in a ring. The broker reads the whole ring in one request, so nothing is lost between two reads. The PLC also shows a counter that the broker writes straight back: when the echo stops, or a wrong value comes back, you know the data path is broken although the reads look fine.
+It is the pattern we run on a real CPU 315-2 PN/DP, read over PN and MPI at once, and on a real CPU 1511-1 PN with firmware V2.6 inside an existing program, generalised to one example PLC per family. The same data, live and public: https://plcsfleethealth.zboardio.com
 
 ## Key features
 
 - **Every cycle, in the PLC:** the minimum, average and maximum cycle time per second and a histogram, the communication load on an S7-1500, the boot stamp and the previous boot's counters.
-- **Nothing lost between reads:** a ring of 120 one-second records, read whole every 30 s, so an outage of up to 90 s loses nothing; a read that is not atomic is handled by a read contract that refuses half-written and stale records and counts each refusal.
-- **Error OBs counted, not sampled:** OB80, OB82 and OB86 on an S7-300; OB80, OB82, OB83, OB86, OB121 and OB122 on an S7-1500, each with its newest start information in Siemens' words, in both the S7-1500 and the classic S7-300/400 form.
+- **Nothing lost between reads:** a ring of 120 one-second records, read whole every 30 s, so a gap in the reads of up to 90 s loses nothing; a read that is not atomic is handled by a read contract that refuses half-written and stale records and counts each refusal.
+- **Error OBs counted, not sampled:** OB80, OB82 and OB86 on an S7-300; OB80, OB82, OB83 and OB86 on an S7-1200; OB80, OB82, OB83, OB86, OB121 and OB122 on an S7-1500, each with its newest start information in Siemens' words, in both the S7-1500 and the classic S7-300/400 form.
 - **The diagnostic buffer with Siemens' texts** on an S7-300: the newest ten entries, and for a restart the cause of the STOP before it.
+- **The CPU's LEDs, by name:** SF, BF, MAINT, RUN and STOP on an S7-300; RUN/STOP, ERROR and MAINT on an S7-1200 or S7-1500, one text leaf per PLC with colour and flashing. In STOP it shows only what can be known from outside.
 - **A health loop per path:** the PLC's `Life` byte comes back as `Echo`; the PLC moves on only when it sees its value return, so a dead action, a refused write or a second writer shows even while the reads look healthy.
 - **STOP seen from outside:** the DBs stay readable in STOP, so a frozen record counter with the path still online means the CPU is not scanning.
 - **A historian that keeps facts and evidence apart:** every record once, whichever path delivered it, and per path when it arrived and its hash; roll-ups at 5 minutes and 1 hour, the raw rows for 180 days.
@@ -71,12 +72,12 @@ Automation and maintenance engineers who want to know how their Siemens PLCs are
 ## Included notebooks
 
 - `siemens-s7-plc-health-s7-300.lotnb`, for an S7-300 or S7-400 read over PN: the decoder, the S7 route, the store route and six actions. Its last section adds a second path, MPI through an Ethernet gateway.
-- `siemens-s7-plc-health-s7-1500.lotnb`, for an S7-1500 read over PN: the same decoder and store route, its route and six actions.
+- `siemens-s7-plc-health-s7-1500.lotnb`, for an S7-1500 read over PN: the same decoder and store route, its route and six actions. **An S7-1200** uses this notebook with three changes: the route's `CPU_TYPE` is `"S71200"`, its `PLCS` entry has `"family": "s7-1200"` and its own model, and the `Uns` action leaves out the OB121 and OB122 leaves.
 - `siemens-s7-plc-health-simulator.lotnb`, for running with no PLC: both example PLCs simulated, answering the routes' read topics, with STOP and RUN from a topic. Deploy a family notebook **without its Route cell** when you use it.
 
 The decoder and the store route are the same in both family notebooks, so the two run side by side on one broker. Each notebook also documents a Rule that keeps clients off the raw plane; it is not a cell, because Community refuses Rules: they need a Growth or Enterprise licence.
 **Verified on 2.22.0:**
-every cell of the three notebooks deployed on fresh brokers, 47 cells, 58 checks passed, no runtime error in the broker log. The family notebooks ran their real S7 routes against two mock PLCs that speak S7, with a real TimescaleDB behind the store route and Grafana on the historian. The checks cover whole-ring reads and the read contract, both forms of error-OB start information, the diagnostic buffer with Siemens' texts, the health loop stopped and fed a wrong value, STOP and RUN, the PLC gone, the second path read byte-identical over both paths, a fourth connector refused, the licence use of each notebook, and the simulator path into the UNS and the historian.
+every cell of the three notebooks deployed on fresh brokers, 47 cells, 62 checks passed, no runtime error in the broker log. The family notebooks ran their real S7 routes against two mock PLCs that speak S7, with a real TimescaleDB behind the store route and Grafana on the historian. The checks cover whole-ring reads and the read contract, both forms of error-OB start information, the diagnostic buffer with Siemens' texts, the health loop stopped and fed a wrong value, STOP and RUN, the PLC gone, the second path read byte-identical over both paths, a fourth connector refused, the licence use of each notebook, and the simulator path into the UNS and the historian.
 
 ## Prerequisites
 
@@ -100,14 +101,17 @@ every cell of the three notebooks deployed on fresh brokers, 47 cells, 58 checks
 **UNS leaves**
 All under `acme/site01/Automation/<PLC>/PN/`, retained, each the five-key envelope of `value`, `timestamp`, `datatype`, `status` and `units`:
 - `CycleMin`, `CycleAvg`, `CycleMax`: ms, the newest one-second record.
-- `CommLoad`: %, from `RT_INFO` on an S7-1500; -1 with status Bad on an S7-300, which has none.
-- `OB80Events`, `OB82Events`, `OB86Events`, and on an S7-1500 `OB83Events`, `OB121Events`, `OB122Events`: calls since the boot.
+- `CycleMin60s`, `CycleAvg60s`, `CycleMax60s`: ms, the 60 s up to the newest record, so a spike between two reads is kept.
+- `CommLoad`: %, from `RT_INFO` on an S7-1500; -1 with status Bad on an S7-300 or S7-1200, which have none.
+- `OB80Events`, `OB82Events`, `OB86Events`; on an S7-1200 and S7-1500 `OB83Events`; on an S7-1500 `OB121Events`, `OB122Events`: calls since the boot.
 - `LastFault`: the newest error-OB call in words. `LastDiagEvent`, S7-300 only: the newest buffer entry with Siemens' text.
+- `Leds`: the CPU's LEDs as it reports them, one text, for example `SF off, BF1 off, MAINT off, RUN green, STOP off` on an S7-300 or `RUN/STOP green, ERROR off, MAINT off` on an S7-1200 or S7-1500. A state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown`.
 - `BootTime`, `ReadDuration` in ms, `ClockSkew` in s.
 - `CpuScanning`: false once `Seq` has not moved for 10 s.
 - `Health`: `ok`, `stalled`, `corrupt` for 300 s after a wrong echo, `unknown` while the CPU is not scanning.
 - `DeviceStatus`: `online` up to 20 s since the last good read or heartbeat, `stale` up to 90 s, `offline` beyond.
 - `_asset`: the model, order number, route, endpoint and every leaf with its units and cadence.
+- `_nameplate`, one per PLC at `acme/site01/Automation/<PLC>/_nameplate`: vendor, model, order number, firmware (what an S7-300 reports itself), family, simulated. Nothing that locates the PLC, so it is what a bridge to a public broker may carry.
 **Simulator**
 - `siemens/site01/_sim/<PLC>/mode`: publish `STOP` or `RUN`, retained.
 
@@ -122,9 +126,9 @@ All under `acme/site01/Automation/<PLC>/PN/`, retained, each the five-key envelo
 **B] With your PLC**
 1. Put the kit's blocks into the CPU with the family's guide, and check the first read the guide describes.
 2. Apply the template's SQL to your TimescaleDB, and set the ENV and the SECRET on the broker.
-3. In the family notebook, put your CPU's address into the Route cell, and your `plc_id` into `PLCS` in the decoder cell and into the registry.
+3. In the family notebook, put your CPU's address into the Route cell, and your `plc_id` into `PLCS` in the decoder cell. The PLC registers itself in the historian from there.
 4. Run the cells in order: Python, Route, Storage, Actions. With a Growth or Enterprise licence, create your accounts and add the documented Rule.
-5. Follow "How to verify" at the end of the notebook: decoded reads without an error, the leaves, a STOP seen within about 10 s.
+5. Follow "How to verify" at the end of the notebook: decoded reads without an error, the leaves, a STOP seen within 11 to 19 s on a real CPU.
 
 ## How it works
 
@@ -135,13 +139,13 @@ A whole-DB read spans many CPU cycles while the ring moves on. The header comes 
 `plc_ingest()` stores every record once and, per path, when it first arrived and its content hash: two paths can be compared byte for byte, and no roll-up counts a record twice.
 
 **STOP from outside**
-In STOP the DBs stay readable and frozen. A record counter that stands still while the route still answers means the CPU is not scanning, and the network is fine. The values the program writes, the LEDs among them, are then the last ones of RUN and are not shown as current.
+In STOP the DBs stay readable and frozen. A record counter that stands still while the route still answers means the CPU is not scanning, and the network is fine. The values the program writes are then the last ones of RUN and are not shown as current. `Leds` then shows only RUN and STOP, derived from the frozen counter, and `unknown` for every other LED, with the status `Uncertain`.
 
 **Two forms of start information**
 In a project migrated from an S7-300, some error OBs of an S7-1500 keep the classic start information. The kit records both forms in the same slot and marks the classic one with bit 7 of the event class; the decoder and the database read each in Siemens' own words.
 
 **The second path, S7-300 only**
-An S7-300 can be read over PN and, at the same time, over MPI through an Ethernet gateway. Each path has its own `DeviceStatus` and its own health loop, which locates a fault: MPI down with PN up is the gateway or the MPI bus; PN down with MPI up is the PN port or its switch; both down is power, the shared network or the broker's side; a frozen counter on a path that answers is the CPU itself. The S7-300 notebook's last section adds it in three steps: two lines in the decoder's `PLCS`, one route, and the registry's paths. It is a third connector: it fits Community alone, but not next to the S7-1500 notebook.
+An S7-300 can be read over PN and, at the same time, over MPI through an Ethernet gateway. Each path has its own `DeviceStatus` and its own health loop, which locates a fault: MPI down with PN up is the gateway or the MPI bus; PN down with MPI up is the PN port or its switch; both down is power, the shared network or the broker's side; a frozen counter on a path that answers is the CPU itself. The S7-300 notebook's last section adds it in three steps: two lines in the decoder's `PLCS`, and one route. It is a third connector: it fits Community alone, but not next to the S7-1500 notebook.
 
 ## Measured on real CPUs
 
@@ -154,8 +158,23 @@ An S7-300 can be read over PN and, at the same time, over MPI through an Etherne
 - The kit goes in without touching the program: its own program-cycle and startup OBs, and one call at the end of each error OB.
 - A whole `DB_PerfMon` reads in about 0.02 s over PN with a 480-byte PDU.
 - The program's unwired I/O called OB122 about 1,900 times a second; the kit counted all of them, over 56 million in eight hours, at about 0.1 ms a call.
-- STOP was reported as not scanning about 10 s later, with the DBs still readable.
+- STOPs from TIA, the mode switch, the web server and a pulled module were all reported as not scanning 11 to 19 s after the event, with the DBs still readable; RUN within 5 s.
+- On an ET 200MP station, a pulled cable gave OB86 failure and return and a pulled module gave OB83, each recorded within 5 ms of the diagnostic buffer's entry. A module pulled from the CPU's own rack in RUN stops the CPU with no error OB: the kit sees only the restart.
+- A *Software (all)* download reinitializes the kit's DBs, so the restart count starts again at 1.
+- With NTP the records' stamps are within 0.05 s of the broker's clock.
 - The program cannot read the diagnostic buffer on this family, and this CPU refuses it to an outside S7 reader too: the error-OB records take its place.
+
+**Simulated CPUs, in S7-PLCSIM Advanced V8.0**
+- A CPU 1516-3 PN/DP, firmware V4.1: read whole, a power cycle and STOP and RUN seen, no record lost.
+- A CPU 1214C G2, firmware V4.1: read whole every 10 s for hours with no read error and no record missing. Not yet run on a first-generation S7-1200.
+
+**Known limits**
+- Not yet exercised on a real CPU: the records of OB80, OB82 and OB121, and the module states. The meanings of Siemens' codes are reproduced from Siemens' manuals, not all confirmed on a CPU.
+- The ring holds 120 s. A broker that is away for longer loses the records in between: on our bench a 60 s broker stop cost 37 records, because its restart and reconnect took about 2.6 minutes.
+- The program reads the LEDs, so they are current only while the CPU scans.
+
+**Build it with us**
+The template is open and so is its list of what we have not covered: a CPU or firmware we have not measured, an error OB not yet seen on a real CPU, another family. If you have one on your bench, tell us what it reports. The contribution rules are in the template's GitHub folder.
 
 ## Production readiness
 
@@ -168,9 +187,9 @@ An S7-300 can be read over PN and, at the same time, over MPI through an Etherne
 
 ## How to customize
 
-- **Your PLC:** the address, rack and slot in the Route cell; the DB numbers if you chose others; in `PLCS` the `plc_id`, model, order number and endpoint, and the same `plc_id` in the registry. If you run both family notebooks, keep their decoder cells equal.
+- **Your PLC:** the address, rack and slot in the Route cell; the DB numbers if you chose others; in `PLCS` the `plc_id`, model, order number and endpoint,. If you run both family notebooks, keep their decoder cells equal.
 - **Your UNS root:** replace `acme/site01` everywhere, and `siemens/site01` for the raw plane.
-- **More PLCs:** per PLC one route per path, the six actions with the PLC key changed in their topics and in the trailing argument of each Python call, one entry in `PLCS`, one registry row. The decoder and the store route are shared.
+- **More PLCs:** per PLC one route per path, the six actions with the PLC key changed in their topics and in the trailing argument of each Python call, and one entry in `PLCS`. The decoder and the store route are shared.
 - **Another reading interval:** change the read tick and `read_s` in `PLCS` together, and keep a read of the ring well inside its 120 s.
 
 ## Security notes

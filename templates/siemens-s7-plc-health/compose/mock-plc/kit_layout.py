@@ -58,7 +58,9 @@ def build_diag(now: datetime) -> bytes:
     struct.pack_into(">hhi", b, 0, 1, 644, 3)
     struct.pack_into(">hhiiBB", b, 8, 80, 1, 20261102, 233000123, 0x39, 0x01)
     struct.pack_into(">6i", b, 24, 20261101, 80000000, 1080, 1, 0, 0)
-    struct.pack_into(">hhh", b, 64, 2, 1, 2)
+    struct.pack_into(">hhh", b, 64, 6, 1, 2)
+    # SZL 0x0074, 4 bytes per LED: id, on, flashing. SF off, BF1 off, BF2 flashing, MAINT off, RUN on, STOP off
+    b[196:220] = struct.pack(">HBBHBBHBBHBBHBBHBB", 0x01, 0, 0, 0x0B, 0, 0, 0x0C, 1, 1, 0x15, 0, 0, 0x04, 1, 0, 0x05, 0, 0)
     b[74:94] = b"6ES7 315-2EH13-0AB0 "
     b[100:102], b[124:128] = b"\x00\x07", b"V\x02\x06\x07"   # SZL 0x0111 index 7: Ausbg 'V' + 2, Ausbe 6, 7 = this CPU's V2.6.7
     b[130:137] = b"S C-TST"

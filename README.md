@@ -20,7 +20,7 @@ added over time as folders of their own.
 |---|---|---|
 | [`zigbee2mqtt-sonoff-uns`](templates/zigbee2mqtt-sonoff-uns/README.md) | Zigbee2MQTT sensors on a Sonoff USB coordinator into a position-based UNS, with a liveness chain, pairing from the broker and Rules | 2.14.2+ |
 | [`netatmo-energy-oauth`](templates/netatmo-energy-oauth/README.md) | Netatmo Energy valves and thermostats over REST into a UNS, setpoints written back, OAuth 2 token rotation inside the broker | 2.14.2+ |
-| [`siemens-s7-plc-health`](templates/siemens-s7-plc-health/README.md) | Siemens S7-300 and S7-1500 PLCs over the native S7 connector: cycle times, error-OB calls in Siemens' words, the diagnostic buffer, a health loop and STOP seen from outside, into a UNS, TimescaleDB and Grafana | 2.22+ |
+| [`siemens-s7-plc-health`](templates/siemens-s7-plc-health/README.md) | Siemens S7-300, S7-1200 and S7-1500 PLCs over the native S7 connector: cycle times, error-OB calls in Siemens' words, the diagnostic buffer, the CPU's LEDs, a health loop and STOP seen from outside, into a UNS, TimescaleDB and Grafana | 2.22+ |
 
 The templates are also submitted to the community gallery at
 [templates.coreflux.org](https://templates.coreflux.org).
@@ -35,8 +35,11 @@ The templates are also submitted to the community gallery at
 
 ## Contributing
 
-Issues and pull requests are welcome on [this repository](https://github.com/zboardio/coreflux).
-A change to a notebook should say which broker version it was tested on.
+These templates come from the machines we run, so they cover what stands on our bench. If you
+have a device, a firmware or a failure case we have not seen, tell us what it reports: that is
+already a contribution. [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the small ways in and how to
+report a measurement. Issues and pull requests are welcome on
+[this repository](https://github.com/zboardio/coreflux).
 
 ## Licence
 

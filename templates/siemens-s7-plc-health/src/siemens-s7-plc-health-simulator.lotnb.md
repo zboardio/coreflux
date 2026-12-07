@@ -15,7 +15,7 @@ What it simulates, per PLC, from the moment it first runs:
 |---|---|---|
 | Cycle | about 0.48 ms, 2,000 cycles a second, no communication-load figure | about 20 ms, 50 cycles a second, communication load about 6 % |
 | Error OBs | none called | OB122 called about 3 times a second (S7-1500 start information: an FC reading an input that is not wired), and one classic OB82 call |
-| `DB_PerfDiag` | layout 1: identity, firmware V2.6.7, the diagnostic buffer with the STOP and restart entries | layout 2: the six error-OB slots, the LEDs, `RT_INFO` |
+| `DB_PerfDiag` | layout 1: identity, firmware V2.6.7, six LEDs, the diagnostic buffer with the STOP and restart entries | layout 2: the six error-OB slots, the LEDs, `RT_INFO` |
 | Health loop | `Life` moves on when the broker's echo confirms it; a loss after 5 s without one, a wrong value counted as `BadEcho` | the same |
 
 **STOP and RUN from the broker.** Publish `STOP` (retained) to `siemens/site01/_sim/PLC01/mode` (or `PLC02`): the
@@ -164,7 +164,9 @@ def _perf_diag_300(s):
     raw = bytearray(644)
     struct.pack_into(">hhi", raw, 0, 1, 644, len(s["events"]))
     struct.pack_into(">6i", raw, 24, s["prev"][0], s["prev"][1], s["prev"][2], 0, 0, 0)
-    struct.pack_into(">hhh", raw, 64, 2, 1, len(s["events"]))
+    struct.pack_into(">hhh", raw, 64, 6, 1, len(s["events"]))
+    # the LEDs as SZL 0x0074 gives them, 4 bytes each (id, on, flashing): SF, BF1, BF2, MAINT off, RUN on, STOP off
+    raw[196:220] = struct.pack(">HBBHBBHBBHBBHBBHBB", 0x01, 0, 0, 0x0B, 0, 0, 0x0C, 0, 0, 0x15, 0, 0, 0x04, 1, 0, 0x05, 0, 0)
     raw[74:94] = b"6ES7 315-2EH13-0AB0 "
     raw[100:102], raw[124:128] = b"\x00\x07", b"V\x02\x06\x07"
     raw[130:142] = b"SIMULATED-01"

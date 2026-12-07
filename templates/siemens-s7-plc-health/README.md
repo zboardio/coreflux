@@ -16,7 +16,7 @@ counts every error-OB call and closes one record a second into a ring. The broke
 
 **Needs:** Coreflux **2.22 or newer**. One PLC per family fits the **Community** licence. TimescaleDB and Grafana are
 optional; a compose stack with both, and two mock PLCs, is included. Verified on a fresh Coreflux 2.22.0 broker against
-mock PLCs and a real TimescaleDB ([`VERIFICATION.md`](VERIFICATION.md): 47 cells, 58 checks, no runtime error).
+mock PLCs and a real TimescaleDB ([`VERIFICATION.md`](VERIFICATION.md): 47 cells, 62 checks, no runtime error).
 
 ## Families
 
@@ -124,8 +124,8 @@ flowchart LR
   moves `Life` on only when its own value returns. A broken write path, a dead action or a second writer each show:
   `stalled` after 5 s without a confirmation, `corrupt` when a foreign value comes back.
 - **STOP from outside.** In STOP the DBs stay readable and frozen. `Seq` standing still while the route answers is
-  `CpuScanning` false, with the path `online`. Values the program writes, the LEDs among them, are then the last ones of
-  RUN and are not shown as current.
+  `CpuScanning` false, with the path `online`. Values the program writes are then the last ones of RUN and are not shown as current: `Leds` then gives RUN and STOP,
+  derived from the frozen counter, and `unknown` for every other LED (status `Uncertain`).
 - **A PLC registers itself.** Its entry in the decoder's `PLCS` is the one place a PLC is described. Once a minute it is
   published and stored in `plc_registry` (never overwritten), so a new PLC of a known family appears in the fleet
   without a database or Grafana change.
@@ -191,6 +191,7 @@ Python script count as actions):
 | `OB121Events`, `OB122Events` | 1 | | | yes | calls since the boot |
 | `LastFault` | | the fault an error OB recorded | the newest call of any error OB, in words | the newest call of any error OB, in words | |
 | `LastDiagEvent` | | yes | | | the newest diagnostic-buffer entry, with Siemens' text |
+| `Leds` | | SF, BF1, BF2, MAINT, RUN, STOP … as the CPU reports them (SZL `0074`) | RUN/STOP, ERROR, MAINT (`LED`) | RUN/STOP, ERROR, MAINT (`LED`) | the CPU's LEDs, one text: `<name> <state>, …`; a state is `off`, a colour, `<colour> flashing`, `alternating` or `unknown` |
 | `BootTime` | | yes | yes | yes | the last start to RUN |
 | `ReadDuration` | ms | yes | yes | yes | the last whole read of `DB_PerfMon` |
 | `ClockSkew` | s | yes | yes | yes | the broker's time minus the newest record's stamp |
@@ -349,12 +350,28 @@ millisecond; with NTP, records within a second of their stamp.
 
 </details>
 
+## Help wanted
+
+PLC health is too wide a field for one bench. This kit is proven on the CPUs listed under *Measured*, and everything
+else is open. If you have one of these in front of you, a few minutes of your time closes a gap for everyone who comes
+after you. How to report what you see: [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
+
+| What we have not covered | What would help |
+|---|---|
+| The S7-300's and S7-400's LEDs, CPU by CPU | the `Leds` leaf from your CPU next to what its front shows: the LED ids and colours come from Siemens' description of SZL `0074`, and each CPU has its own set |
+| OB80, OB82 and OB121 on a real S7-1500 | the `LastFault` text and the `plc_ob_call_text` row of one real call, with what caused it |
+| Module states on an S7-1500 | a read with a module missing or faulty in a remote station |
+| A first-generation S7-1200 | does `health_kit.scl` generate and run, on which firmware |
+| An S7-400 | the S7-300 kit follows its rules, and nobody has run it there |
+| An S7-1500 on firmware newer than V2.6, or a software controller | the first read described in the guide, and whether `LED` and `RT_INFO` answer |
+| TIA Portal versions other than V15.1 and V21 | does the external source generate without errors |
+| The meaning of a Siemens code we got wrong | the code, your reading of it, and the manual page |
+| Another vendor's PLC | open an issue first: the three DBs' idea carries over, the blocks do not |
+
 ## Contributing
 
-**Improvements and new families are welcome**: a run on a CPU we have not had (a first-generation S7-1200, an S7-400,
-an S7-1500 on newer firmware), a record of an error OB not yet exercised, a correction of a Siemens code's meaning, a
-better dashboard. Open an issue first for anything that changes a DB layout or adds a family, so the design can be
-agreed before the work.
+**Improvements and new families are welcome**: any item of the list above, a better dashboard, a clearer guide. Open an
+issue first for anything that changes a DB layout or adds a family, so the design can be agreed before the work.
 
 The kit stays useful because every family keeps the same shape. A contribution follows these rules:
 
