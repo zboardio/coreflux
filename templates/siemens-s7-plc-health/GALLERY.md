@@ -35,6 +35,7 @@ It is the pattern we run on a real CPU 315-2 PN/DP, read over PN and MPI at once
 - **Error OBs counted, not sampled:** OB80, OB82 and OB86 on an S7-300; OB80, OB82, OB83 and OB86 on an S7-1200; OB80, OB82, OB83, OB86, OB121 and OB122 on an S7-1500, each with its newest start information in Siemens' words, in both the S7-1500 and the classic S7-300/400 form.
 - **The diagnostic buffer with Siemens' texts** on an S7-300: the newest ten entries, and for a restart the cause of the STOP before it.
 - **The CPU's LEDs, by name:** SF, RUN, STOP, FRCE, BF1 and BF2 on a CPU 315-2 PN/DP (each S7-300 reports its own set); RUN, STOP, ERROR and MAINT on an S7-1200 or S7-1500 (their two-colour RUN/STOP LED is given as RUN and STOP, so nobody has to ask which it is), one text leaf per PLC with colour and flashing. In STOP it shows only what can be known from outside.
+- **The PLC says who it is:** after every start the CPU reads its own identity, and the broker publishes it as a retained `_nameplate`: the maker, the model, the family, the order number and the firmware, with null for what the CPU does not report, never a configured stand-in. A firmware update always restarts the CPU, so it shows by itself, and the historian keeps one row per change with the start it was first seen in.
 - **A live fleet panel in the Hub:** every PLC and path in one table, worst first, with the CPU state, the LEDs, the health loop and the newest fault, built from the UNS and not from the database. A new PLC appears in it by publishing.
 - **A health loop per path:** the PLC's `Life` byte comes back as `Echo`; the PLC moves on only when it sees its value return, so a dead action, a refused write or a second writer shows even while the reads look healthy.
 - **STOP seen from outside:** the DBs stay readable in STOP, so a frozen record counter with the path still online means the CPU is not scanning.
@@ -51,7 +52,8 @@ Automation and maintenance engineers who want to know how their Siemens PLCs are
 - On an S7-300, `LastDiagEvent`: `0x4302, Mode transition from STARTUP to RUN`; after a restart the entry before it names the STOP's cause.
 - On an S7-1500, `LastFault`: `OB122, fault id 0x42 I/O access error, reading, FC 72, area 0x01 Direct (peripheral) access to inputs, 420 calls since the boot`, and `OB122Events` counting.
 - Per path, three verdicts from the broker: `CpuScanning`, `Health` with `ok`, `stalled`, `corrupt` or `unknown`, and `DeviceStatus` with `online`, `stale` or `offline`.
-- In TimescaleDB: one row a second per PLC, every read with its duration and what it refused, every verdict change, every error-OB call and buffer entry with its text, and the fleet in one row per PLC.
+- Per PLC, its identity as the CPU reports it, retained at `acme/site01/Automation/PLC02/_nameplate`: `{"schemaVersion":1,"deviceTag":"PLC02","deviceSimulated":false,"manufacturerName":"Siemens","manufacturerProductDesignation":"CPU 1511-1 PN","manufacturerProductFamily":"SIMATIC S7-1500","manufacturerProductArticleNumber":"6ES7 511-1AK02-0AB0","deviceFirmwareVersion":"V2.6.0","timestamp":"…"}`.
+- In TimescaleDB: one row a second per PLC, every read with its duration and what it refused, every verdict change, every error-OB call and buffer entry with its text, the fleet in one row per PLC, and each PLC's identity with every change of it.
 
 ## Architecture
 
@@ -78,13 +80,13 @@ Automation and maintenance engineers who want to know how their Siemens PLCs are
 
 The decoder, the store route and the fleet panel are the same in both family notebooks, so the two run side by side on one broker. Each notebook also documents a Rule that keeps clients off the raw plane; it is not a cell, because Community refuses Rules: they need a Growth or Enterprise licence.
 **Verified on 2.22.0:**
-every cell of the three notebooks deployed on fresh brokers, 57 cells, 63 checks passed, no runtime error in the broker log. The family notebooks ran their real S7 routes against two mock PLCs that speak S7, with a real TimescaleDB behind the store route and Grafana on the historian. The checks cover whole-ring reads and the read contract, both forms of error-OB start information, the diagnostic buffer with Siemens' texts, the health loop stopped and fed a wrong value, STOP and RUN, the PLC gone, the second path read byte-identical over both paths, a fourth connector refused, the licence use of each notebook, and the simulator path into the UNS and the historian.
+every cell of the three notebooks deployed on fresh brokers, 57 cells, 67 checks passed, no runtime error in the broker log. The family notebooks ran their real S7 routes against two mock PLCs that speak S7, with a real TimescaleDB behind the store route and Grafana on the historian. The checks cover whole-ring reads and the read contract, both forms of error-OB start information, the diagnostic buffer with Siemens' texts, the health loop stopped and fed a wrong value, STOP and RUN, the PLC's identity per family, a firmware update with its change record, the PLC gone, the second path read byte-identical over both paths, a fourth connector refused, the licence use of each notebook, and the simulator path into the UNS and the historian.
 
 ## Prerequisites
 
 - Coreflux broker **2.22 or newer**: the actions publish retained leaves with `PUBLISH … RETAIN` and read JSON from a Python return value, which 2.14 cannot.
 - **Licence:** each notebook fits the Community tier alone, and so do both family notebooks together. Measured on 2.22.0 Community: either family notebook alone uses 2 connectors of 3 and 13 actions of 24; both together 3 connectors and 23 actions; the S7-300 with its second path 3 connectors and 17 actions alone; a family notebook without its route plus the simulator 1 connector and 13 actions. A second PLC of either family is one more connector, beyond Community.
-- **The kit's blocks in the CPU:** DB880 `DB_PerfMon`, DB881 `DB_PerfDiag` and DB882 `DB_PerfHealth`, from the template's TIA external source for the family, `health_kit.scl`, with its guide; both are in the template's GitHub folder. On an S7-1500: PUT/GET allowed, which is hardware configuration, and optimized block access off on the three DBs.
+- **The kit's blocks in the CPU:** DB880 `DB_PerfMon`, DB881 `DB_PerfDiag` and DB882 `DB_PerfHealth`, and on an S7-1500 or S7-1200 the identity read, FB888 `FB_PerfIdentity` with its instance DB888, from the template's TIA external source for the family, `health_kit.scl`, with its guide; both are in the template's GitHub folder. On an S7-1500: PUT/GET allowed, which is hardware configuration, and optimized block access off on the three DBs.
 - **A TimescaleDB** 2.11 or newer on PostgreSQL 16 or newer, with the template's SQL applied, from its GitHub folder: the schema, the fleet functions, Siemens' texts and two roles, `uns_writer` for the store route, which can only insert, and `grafana_reader`, which can only read. Without it the UNS still works and the store route logs that it cannot connect.
 - **Environment and secret on the broker**, entered in the Hub under System Config, ENV and Secrets: `TIMESCALE_HOST`, `TIMESCALE_DB` and `TIMESCALE_USER` as ENV, `TIMESCALE_PASSWORD` as a SECRET.
 - **The secret-store key pinned:** `COREFLUX_SECRET_KEY`, base64 of 32 random bytes, set on the broker container before you enter the secret. Unpinned, the key is derived from the machine and a restore onto other hardware cannot read the secret.
@@ -111,8 +113,12 @@ All under `acme/site01/Automation/<PLC>/PN/`, retained, each the five-key envelo
 - `CpuScanning`: false once `Seq` has not moved for 10 s.
 - `Health`: `ok`, `stalled`, `corrupt` for 300 s after a wrong echo, `unknown` while the CPU is not scanning.
 - `DeviceStatus`: `online` up to 20 s since the last good read or heartbeat, `stale` up to 90 s, `offline` beyond.
-- `_asset`: the model, order number, route, endpoint and every leaf with its units and cadence.
-- `_nameplate`, one per PLC at `acme/site01/Automation/<PLC>/_nameplate`: vendor, model, order number, firmware (what an S7-300 reports itself), family, simulated. Nothing that locates the PLC, so it is what a bridge to a public broker may carry.
+- `_asset`: the PLC's identity with the nameplate's keys, the route, the endpoint and every leaf with its units and cadence.
+- `_nameplate`, one per PLC at `acme/site01/Automation/<PLC>/_nameplate`: `schemaVersion`, `deviceTag`, `deviceSimulated`, `manufacturerName`, `manufacturerProductDesignation`, `manufacturerProductFamily`, `manufacturerProductArticleNumber`, `deviceFirmwareVersion` and `timestamp`. No serial number and nothing that locates the PLC, so it is what a bridge to a public broker may carry.
+**Where each nameplate value comes from**
+- S7-300: the order number and the firmware are live, read from the system status list; the model is live, the CPU's module type name; the maker is derived from the order number, because a CPU 315 refuses to name it.
+- S7-1500 and S7-1200: the maker, the order number and the firmware are live, the CPU's I&M0 data read with `Get_IM_Data`; the model is derived from the order number, because I&M0 has no name field.
+- Every family: the family and whether the CPU is a simulator are configured in `PLCS`. Derived means looked up in the decoder's `ORDER_TABLE`. A value the CPU has not reported is null.
 **Simulator**
 - `siemens/site01/_sim/<PLC>/mode`: publish `STOP` or `RUN`, retained.
 
@@ -135,6 +141,9 @@ All under `acme/site01/Automation/<PLC>/PN/`, retained, each the five-key envelo
 
 **The read contract**
 A whole-DB read spans many CPU cycles while the ring moves on. The header comes first, so everything in it is older than the records. A record is accepted only when its number is not newer than the header's, it sits in the slot its number belongs to, it is not about to be overwritten during the read, and its stamp is a date. Everything else is counted by reason. The kit keeps the ring over a warm restart, and the same rules refuse the previous boot's records. Decoding is stateless and the database dedupes, so a broker restart is safe.
+
+**The PLC's identity**
+After every start the kit reads the CPU's identity into `DB_PerfDiag`, and every read of that DB brings it to the broker once the kit has finished reading it. The UNS action keeps the newest; the liveness action publishes `_nameplate` and `_asset` with it once a minute. After a broker start nothing is published until the identity has been read again, so a document of nulls never replaces the real one. In the historian, `plc_identity_change` gets one row per changed value, filed under the start of the CPU it was first seen in, and is kept forever; `plc_identity` gives each PLC's newest identity and `firmware_since`, the start at which it first ran its current firmware. A firmware update always restarts the CPU, so it leaves a clean record of when it happened.
 
 **Facts and evidence**
 `plc_ingest()` stores every record once and, per path, when it first arrived and its content hash: two paths can be compared byte for byte, and no roll-up counts a record twice.
@@ -173,6 +182,7 @@ An S7-300 can be read over PN and, at the same time, over MPI through an Etherne
 - Not yet exercised on a real CPU: the records of OB80, OB82 and OB121, and the module states. The meanings of Siemens' codes are reproduced from Siemens' manuals, not all confirmed on a CPU.
 - The ring holds 120 s. A broker that is away for longer loses the records in between: on our bench a 60 s broker stop cost 37 records, because its restart and reconnect took about 2.6 minutes.
 - The program reads the LEDs, so they are current only while the CPU scans.
+- The identity read is verified against the mock PLCs, the firmware update included. On the CPUs its instructions were proven as test blocks, `Get_IM_Data` on the CPU 1511-1 PN and on the simulated 1516-3 PN/DP and 1214C G2, the module type name on the CPU 315-2 PN/DP; the kit with them waits for its first download into those CPUs.
 
 **Build it with us**
 The template is open and so is its list of what we have not covered: a CPU or firmware we have not measured, an error OB not yet seen on a real CPU, another family. If you have one on your bench, tell us what it reports. The contribution rules are in the template's GitHub folder.
@@ -188,7 +198,8 @@ The template is open and so is its list of what we have not covered: a CPU or fi
 
 ## How to customize
 
-- **Your PLC:** the address, rack and slot in the Route cell; the DB numbers if you chose others; in `PLCS` the `plc_id`, model, order number and endpoint,. If you run both family notebooks, keep their decoder cells equal.
+- **Your PLC:** the address, rack and slot in the Route cell; the DB numbers if you chose others; in `PLCS` the `plc_id`, model, order number and endpoint. If you run both family notebooks, keep their decoder cells equal.
+- **Your CPU model:** add its order number to `ORDER_TABLE` in the decoder, with its maker and model as the maker writes it; until then the nameplate's derived value stays null.
 - **Your UNS root:** replace `acme/site01` everywhere, and `siemens/site01` for the raw plane.
 - **More PLCs:** per PLC one route per path, the six actions with the PLC key changed in their topics and in the trailing argument of each Python call, and one entry in `PLCS`. The decoder and the store route are shared.
 - **Another reading interval:** change the read tick and `read_s` in `PLCS` together, and keep a read of the ring well inside its 120 s.

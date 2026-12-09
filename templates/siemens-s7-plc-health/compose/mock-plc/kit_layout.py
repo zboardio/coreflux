@@ -65,7 +65,9 @@ def build_diag(now: datetime) -> bytes:
     b[74:94] = b"6ES7 315-2EH13-0AB0 "
     b[100:102], b[124:128] = b"\x00\x07", b"V\x02\x06\x07"   # SZL 0x0111 index 7: Ausbg 'V' + 2, Ausbe 6, 7 = this CPU's V2.6.7
     b[130:137] = b"S C-TST"
-    b[164:176] = b"mock station"
+    # IdType (162): SZL 0x011C index 7, the module type name, as this CPU answers it (Probe 4c). The station name
+    # (index 1, a text each user sets per PLC in TIA) is not read any more.
+    b[162:164], b[164:179] = b"\x00\x07", b"CPU 315-2 PN/DP"
     b[444:464] = diag_entry(0x4302, now)
     b[464:484] = diag_entry(0x4301, datetime(2026, 11, 2, 23, 30, 0, 123000))
     return bytes(b)
@@ -85,6 +87,27 @@ def build_health(now: datetime | None = None) -> bytes:
 DIAG1500_READ, DIAG1500_SIZE = 324, 348
 DIAG1200_SIZE = 362   # the S7-1200: the same read part, DB_PerfMon's boot facts at 348..361
 FAULT_OBS = (80, 82, 83, 86, 121, 122)   # the order of DB_PerfDiag.Fault[0..5]
+IM_STATUS, IM0_AT, IM0_LEN = 196, 260, 54  # DB_PerfDiag: Get_IM_Data's STATUS (16#FFFF = not read since this start), I&M0
+# I&M0 as Get_IM_Data writes it (54 bytes, the rest of IM0 zero), per family's bench CPU: manufacturer 42, order number,
+# hardware revision, software revision. The serial number is a dummy: a real one never leaves the site.
+IM0_CPU = {1500: (42, b"6ES7 511-1AK02-0AB0", 2, (2, 6, 0)), 1200: (42, b"6ES7 214-1BH50-0XB0", 0, (4, 1, 0))}
+
+
+def pack_im0(manufacturer: int, order: bytes, hw_rev: int, sw_rev: tuple[int, int, int]) -> bytes:
+    """I&M0, Get_IM_Data IM_TYPE 0: 0 Manufacturer_ID, 2 Order_ID (20 chars), 22 Serial_Number (16), 38 Hardware_Revision,
+    40 Software_Revision ('V' + three numbers), 44 Revision_Counter, 46 Profile_ID, 48 Profile_Specific_Type, 50 IM_Version,
+    52 I&M_Supported."""
+    return struct.pack(">H20s16sHc3BHHHHH", manufacturer, order.ljust(20), b"S C-TST000000000", hw_rev, b"V", *sw_rev,
+                       0, 0, 0, 0x0101, 0x001E)
+
+
+def put_identity(b: bytearray, family_no: int, identity: bool) -> None:
+    """identity: the read done (ImStatus 0, IM0 filled), else as just after a start (ImStatus 16#FFFF, IM0 zero)."""
+    if identity:
+        struct.pack_into(">H", b, IM_STATUS, 0)
+        b[IM0_AT:IM0_AT + IM0_LEN] = pack_im0(*IM0_CPU[family_no])
+    else:
+        struct.pack_into(">H", b, IM_STATUS, 0xFFFF)
 HEALTH_SLOTS_1500 = {"Reserve": 8, "PN": 26}
 
 
@@ -102,9 +125,10 @@ CLASSIC_OB86 = (0x39 | CLASSIC, 0xCB, 2042, 0x07F8, 0x8003)
 CLASSIC_OB122 = (0x29 | CLASSIC, 0x42, 72, 0x8C20, 256)
 
 
-def build_diag_1500(now: datetime, classic: bool = True, ob122: tuple | None = None) -> bytes:
+def build_diag_1500(now: datetime, classic: bool = True, ob122: tuple | None = None, identity: bool = False) -> bytes:
     """classic: OB82 and OB86 hold a classic call each, an hour and two hours before now (the newest stays OB122's).
-    ob122: the newest call's (EvClass, FaultId, Info1..3); default the S7-1500 form of the bench's FC 72 read."""
+    ob122: the newest call's (EvClass, FaultId, Info1..3); default the S7-1500 form of the bench's FC 72 read.
+    identity: FB_PerfIdentity's read done (the 1511's I&M0), else not yet read since the start."""
     b = bytearray(DIAG1500_SIZE)
     struct.pack_into(">hhhh", b, 0, 2, DIAG1500_READ, 1500, 0)
     struct.pack_into(">i", b, 8, 1)
@@ -117,14 +141,15 @@ def build_diag_1500(now: datetime, classic: bool = True, ob122: tuple | None = N
         struct.pack_into(">iiiBBHHH", b, 60 + 3 * 20, 2, *stamp(now - timedelta(hours=2)), *CLASSIC_OB86)
     struct.pack_into(">8h", b, 180, 2, 1, 1, 0, 0, 0, 0, 0)          # RUN on, ERROR off, MAINT off
     struct.pack_into(">ffff", b, 208, 3.0, 4.2, 0.4, 0.5)
-    # IM0 (260..323) stays zero: the kit reads no identity on TIA V15.1 / FW V2.6 (no Get_IM_Data)
+    put_identity(b, 1500, identity)
     return bytes(b)
 
 
-def build_diag_1200(now: datetime) -> bytes:
+def build_diag_1200(now: datetime, identity: bool = False) -> bytes:
     """DB_PerfDiag layout 2, family 1200 (s7-1200/plc/health_kit.scl): the S7-1500's read part with four error OBs. OB83 called
     once, a module pulled half an hour before now (an S7-1200 has no OB121/OB122: their slots stay zero); LEDs RUN; no
-    RT_INFO, so CommLoad_pct -1 and RtRet {-1,0,0,0}, the cycle figures the kit's own; the previous boot's end with four OBs."""
+    RT_INFO, so CommLoad_pct -1 and RtRet {-1,0,0,0}, the cycle figures the kit's own; the previous boot's end with four OBs.
+    identity: FB_PerfIdentity's read done (the simulated 1214C G2's I&M0), else not yet read since the start."""
     b = bytearray(DIAG1200_SIZE)
     struct.pack_into(">hhhh", b, 0, 2, DIAG1500_READ, 1200, 0)
     struct.pack_into(">i", b, 8, 2)
@@ -140,6 +165,7 @@ def build_diag_1200(now: datetime) -> bytes:
     struct.pack_into(">4h", b, 198, -1, 0, 0, 0)
     struct.pack_into(">ffff", b, 208, -1.0, 21.2, 0.1, 1.0)
     struct.pack_into(">iiih", b, 348, 20261119, 142536932, 1334, 1)   # the boot facts kept for DB_PerfMon
+    put_identity(b, 1200, identity)
     return bytes(b)
 
 

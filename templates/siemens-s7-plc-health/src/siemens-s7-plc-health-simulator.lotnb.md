@@ -15,7 +15,7 @@ What it simulates, per PLC, from the moment it first runs:
 |---|---|---|
 | Cycle | about 0.48 ms, 2,000 cycles a second, no communication-load figure | about 20 ms, 50 cycles a second, communication load about 6 % |
 | Error OBs | none called | OB122 called about 3 times a second (S7-1500 start information: an FC reading an input that is not wired), and one classic OB82 call |
-| `DB_PerfDiag` | layout 1: identity, firmware V2.6.7, six LEDs, the diagnostic buffer with the STOP and restart entries | layout 2: the six error-OB slots, the LEDs, `RT_INFO` |
+| `DB_PerfDiag` | layout 1: the identity as `RDSYSST` reads it (a CPU 315-2 PN/DP, `6ES7 315-2EH13-0AB0`, firmware V2.6.7), six LEDs, the diagnostic buffer with the STOP and restart entries | layout 2: the six error-OB slots, the LEDs, `RT_INFO`, the identity as `Get_IM_Data` reads it (I&M0 of a CPU 1511-1 PN, `6ES7 511-1AK02-0AB0`, firmware V2.6.0) |
 | Health loop | `Life` moves on when the broker's echo confirms it; a loss after 5 s without one, a wrong value counted as `BadEcho` | the same |
 
 **STOP and RUN from the broker.** Publish `STOP` (retained) to `siemens/site01/_sim/PLC01/mode` (or `PLC02`): the
@@ -167,10 +167,12 @@ def _perf_diag_300(s):
     struct.pack_into(">hhh", raw, 64, 6, 1, len(s["events"]))
     # the LEDs as SZL 0x0074 gives them, 4 bytes each (id, on, flashing): SF, BF1, BF2, MAINT off, RUN on, STOP off
     raw[196:220] = struct.pack(">HBBHBBHBBHBBHBBHBB", 0x01, 0, 0, 0x0B, 0, 0, 0x0C, 0, 0, 0x15, 0, 0, 0x04, 1, 0, 0x05, 0, 0)
-    raw[74:94] = b"6ES7 315-2EH13-0AB0 "
+    # the identity, as the kit reads it after a start: SZL 0x0111 index 1 (order number) and 7 (firmware), 0x011C index 5
+    # (serial, a made-up one) and 7 (the module type name)
+    raw[72:74], raw[74:94] = b"\x00\x01", b"6ES7 315-2EH13-0AB0 "
     raw[100:102], raw[124:128] = b"\x00\x07", b"V\x02\x06\x07"
-    raw[130:142] = b"SIMULATED-01"
-    raw[164:178] = b"simulated PLC1"
+    raw[128:130], raw[130:142] = b"\x00\x05", b"SIMULATED-01"
+    raw[162:164], raw[164:179] = b"\x00\x07", b"CPU 315-2 PN/DP"
     for i, (event_id, t) in enumerate(s["events"][:10]):
         raw[444 + i * 20:464 + i * 20] = _entry(event_id, t)
     return bytes(raw)
@@ -199,6 +201,11 @@ def _perf_diag_1500(s, now):
             struct.pack_into(">iiiBBHHH", raw, 60 + 20 * i, n, *_stamp(t), ev, fid, i1, i2, i3)
     struct.pack_into(">8h", raw, 180, 2, 1, 1, 0, 0, 0, 0, 0)
     struct.pack_into(">ffff", raw, 208, 6.0, 26.0, 17.6, 20.0)
+    # the identity, as Get_IM_Data reads it after a start: ImStatus 0 (read), I&M0 with manufacturer 42 (Siemens), the
+    # order number, a made-up serial, hardware revision 2, firmware V2.6.0
+    struct.pack_into(">H", raw, 196, 0)
+    raw[260:314] = struct.pack(">H20s16sHc3BHHHHH", 42, b"6ES7 511-1AK02-0AB0 ", b"SIMULATED-02    ", 2, b"V", 2, 6, 0,
+                               0, 0, 0, 0x0101, 0x001E)
     return bytes(raw)
 
 

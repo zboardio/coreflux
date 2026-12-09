@@ -249,7 +249,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "One row per PLC from the view plc_latest, worst first, its vendor (the OEM) first (severity: 5 STOP — FAULT or UNREACHABLE, 4 STOP, 3 NO DATA, 2 STARTUP, a path not online, the health loop stalled or corrupt, or the cycle at 80 % of the watchdog, 1 error-OB calls in 24 h or the cycle at 50 %, 0 nothing to see). Click a PLC for its detail page. paths = each path it is read over with its DeviceStatus. cycle = the newest window's average and the longest of the last 5 min; of watchdog = that longest against the PLC's own maximum cycle time. error-OB calls 24 h: plc_faults_24h() (S7-300: OB80 calls and faults before STOP; S7-1500: the calls of its six error OBs). last good read = seconds since a read without error.",
+      "description": "One row per PLC from the view plc_latest, worst first, its vendor (the OEM) first (severity: 5 STOP — FAULT or UNREACHABLE, 4 STOP, 3 NO DATA, 2 STARTUP, a path not online, the health loop stalled or corrupt, or the cycle at 80 % of the watchdog, 1 error-OB calls in 24 h or the cycle at 50 %, 0 nothing to see). Click a PLC for its detail page. paths = each path it is read over with its DeviceStatus. cycle = the newest window's average and the longest of the last 5 min; of watchdog = that longest against the PLC's own maximum cycle time. error-OB calls 24 h: plc_faults_24h() (S7-300: OB80 calls and faults before STOP; S7-1500: the calls of its six error OBs). last good read = seconds since a read without error. vendor and firmware as the CPU itself reports them (the vendor: its model's until it has); firmware since = the start in which it first reported that firmware (by the CPU's clock; a firmware update always restarts the CPU).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -626,6 +626,38 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "firmware"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "firmware since"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "detail"
             },
             "properties": [
@@ -658,7 +690,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT vendor, plc_id AS \"PLC\", area, model, firmware, state, path_states AS \"paths\", health AS \"health loop\", cyc_avg_ms AS \"cycle avg\", cyc_max_5m_ms AS \"cycle max 5 min\", cyc_max_pct AS \"of watchdog\", faults_24h AS \"error-OB calls 24 h\", data_age_s AS \"last good read\", last_boot AS \"last boot\", severity, CASE family WHEN 's7-300' THEN 'plc-detail-s7-300' WHEN 's7-1500' THEN 'plc-detail-s7-1500' WHEN 's7-1200' THEN 'plc-detail-s7-1200' ELSE 'plc-fleet' END AS \"detail\" FROM plc_latest WHERE vendor IN ($vendor) AND area IN ($area) AND family IN ($family) AND model IN ($model) ORDER BY severity DESC, faults_24h DESC, plc_id",
+          "rawSql": "SELECT vendor, plc_id AS \"PLC\", area, model, firmware, firmware_since AS \"firmware since\", state, path_states AS \"paths\", health AS \"health loop\", cyc_avg_ms AS \"cycle avg\", cyc_max_5m_ms AS \"cycle max 5 min\", cyc_max_pct AS \"of watchdog\", faults_24h AS \"error-OB calls 24 h\", data_age_s AS \"last good read\", last_boot AS \"last boot\", severity, CASE family WHEN 's7-300' THEN 'plc-detail-s7-300' WHEN 's7-1500' THEN 'plc-detail-s7-1500' WHEN 's7-1200' THEN 'plc-detail-s7-1200' ELSE 'plc-fleet' END AS \"detail\" FROM plc_latest WHERE vendor IN ($vendor) AND area IN ($area) AND family IN ($family) AND model IN ($model) ORDER BY severity DESC, faults_24h DESC, plc_id",
           "refId": "A"
         }
       ],
@@ -816,7 +848,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "WITH p AS (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE coalesce(m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)), t AS (SELECT p.plc_id, $__timeFrom()::timestamptz AS time FROM p UNION SELECT s.plc_id, s.ts FROM plc_state_change s JOIN p USING (plc_id) WHERE $__timeFilter(s.ts) AND s.signal IN ('DeviceStatus', 'CpuScanning') UNION SELECT p.plc_id, least(now(), $__timeTo()::timestamptz) FROM p) SELECT time, plc_id AS metric, CASE plc_verdict_state(plc_id, time) WHEN 'run' THEN 3 WHEN 'frozen' THEN 0 WHEN 'unreachable' THEN -1 WHEN 'unknown' THEN -2 END AS value FROM t ORDER BY 1",
+          "rawSql": "WITH p AS (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id WHERE coalesce(i.manufacturer, m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)), t AS (SELECT p.plc_id, $__timeFrom()::timestamptz AS time FROM p UNION SELECT s.plc_id, s.ts FROM plc_state_change s JOIN p USING (plc_id) WHERE $__timeFilter(s.ts) AND s.signal IN ('DeviceStatus', 'CpuScanning') UNION SELECT p.plc_id, least(now(), $__timeTo()::timestamptz) FROM p) SELECT time, plc_id AS metric, CASE plc_verdict_state(plc_id, time) WHEN 'run' THEN 3 WHEN 'frozen' THEN 0 WHEN 'unreachable' THEN -1 WHEN 'unknown' THEN -2 END AS value FROM t ORDER BY 1",
           "refId": "A"
         }
       ],
@@ -841,7 +873,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "What the fleet is made of: PLCs per vendor (the OEM, plc_model.vendor), family, model (plc_model: the hardware) and firmware (as the CPU reports it — an S7-300's SZL 0x0111 — else as configured in plc_registry), and where they sit. A firmware that differs within one model is the row to look at.",
+      "description": "What the fleet is made of: PLCs per vendor (the OEM: the manufacturer the CPU reports, else its model's), family, model (plc_model: the hardware) and firmware (as the CPU reports it after every start; (not reported) = not yet), and where they sit. A firmware that differs within one model is the row to look at.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -898,7 +930,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(m.vendor, '(unknown)') AS vendor, coalesce(r.family, m.family, '(unknown)') AS family, coalesce(r.model, '(unknown)') AS model, coalesce(plc_firmware_of(r.plc_id), '(unknown)') AS firmware, count(*) AS \"PLCs\", string_agg(DISTINCT coalesce(r.area, '(none)'), ', ') AS \"areas\" FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE r.plc_id IN (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE coalesce(m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4",
+          "rawSql": "SELECT coalesce(i.manufacturer, m.vendor, '(unknown)') AS vendor, coalesce(r.family, m.family, '(unknown)') AS family, coalesce(r.model, '(unknown)') AS model, coalesce(i.firmware, '(not reported)') AS firmware, count(*) AS \"PLCs\", string_agg(DISTINCT coalesce(r.area, '(none)'), ', ') AS \"areas\" FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id WHERE r.plc_id IN (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id WHERE coalesce(i.manufacturer, m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4",
           "refId": "A"
         }
       ],
@@ -936,6 +968,18 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "firmware"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "PLCs"
             },
             "properties": [
@@ -968,7 +1012,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT a.area, sum(a.n) AS \"PLCs\", string_agg(a.model || ' × ' || a.n, ', ' ORDER BY a.model) AS \"models\" FROM (SELECT coalesce(r.area, '(none)') AS area, coalesce(r.model, '(unknown)') AS model, count(*) AS n FROM plc_registry r WHERE r.plc_id IN (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE coalesce(m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) GROUP BY 1, 2) a GROUP BY a.area ORDER BY a.area",
+          "rawSql": "SELECT a.area, sum(a.n) AS \"PLCs\", string_agg(a.model || ' × ' || a.n, ', ' ORDER BY a.model) AS \"models\" FROM (SELECT coalesce(r.area, '(none)') AS area, coalesce(r.model, '(unknown)') AS model, count(*) AS n FROM plc_registry r WHERE r.plc_id IN (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id WHERE coalesce(i.manufacturer, m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) GROUP BY 1, 2) a GROUP BY a.area ORDER BY a.area",
           "refId": "A"
         }
       ],
@@ -1177,7 +1221,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH c AS ( SELECT plc_id, max(cyc_max_ms) AS mx, sum(cyc_avg_ms * cycles) / nullif(sum(cycles), 0) AS av, sum(cycles) AS n FROM plc_cycle_5m WHERE plc_id IN (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE coalesce(m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) AND $__timeFilter(bucket) AND $__timeFrom() > now() - interval '729 days' GROUP BY 1 UNION ALL SELECT plc_id, max(cyc_max_ms), sum(cyc_avg_ms * cycles) / nullif(sum(cycles), 0), sum(cycles) FROM plc_cycle_1h WHERE plc_id IN (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE coalesce(m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) AND $__timeFilter(bucket) AND NOT $__timeFrom() > now() - interval '729 days' GROUP BY 1) SELECT c.plc_id AS \"PLC\", coalesce(r.model, '(unknown)') AS model, c.av AS \"avg\", c.mx AS \"max\", plc_watchdog_ms(c.plc_id) AS \"watchdog\", round((c.mx / plc_watchdog_ms(c.plc_id) * 100)::numeric, 1) AS \"max of watchdog\", c.n AS \"cycles\", CASE plc_family(c.plc_id) WHEN 's7-300' THEN 'plc-detail-s7-300' WHEN 's7-1500' THEN 'plc-detail-s7-1500' WHEN 's7-1200' THEN 'plc-detail-s7-1200' ELSE 'plc-fleet' END AS \"detail\" FROM c JOIN plc_registry r USING (plc_id) ORDER BY 6 DESC NULLS LAST, 1",
+          "rawSql": "WITH c AS ( SELECT plc_id, max(cyc_max_ms) AS mx, sum(cyc_avg_ms * cycles) / nullif(sum(cycles), 0) AS av, sum(cycles) AS n FROM plc_cycle_5m WHERE plc_id IN (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id WHERE coalesce(i.manufacturer, m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) AND $__timeFilter(bucket) AND $__timeFrom() > now() - interval '729 days' GROUP BY 1 UNION ALL SELECT plc_id, max(cyc_max_ms), sum(cyc_avg_ms * cycles) / nullif(sum(cycles), 0), sum(cycles) FROM plc_cycle_1h WHERE plc_id IN (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id WHERE coalesce(i.manufacturer, m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) AND $__timeFilter(bucket) AND NOT $__timeFrom() > now() - interval '729 days' GROUP BY 1) SELECT c.plc_id AS \"PLC\", coalesce(r.model, '(unknown)') AS model, c.av AS \"avg\", c.mx AS \"max\", plc_watchdog_ms(c.plc_id) AS \"watchdog\", round((c.mx / plc_watchdog_ms(c.plc_id) * 100)::numeric, 1) AS \"max of watchdog\", c.n AS \"cycles\", CASE plc_family(c.plc_id) WHEN 's7-300' THEN 'plc-detail-s7-300' WHEN 's7-1500' THEN 'plc-detail-s7-1500' WHEN 's7-1200' THEN 'plc-detail-s7-1200' ELSE 'plc-fleet' END AS \"detail\" FROM c JOIN plc_registry r USING (plc_id) ORDER BY 6 DESC NULLS LAST, 1",
           "refId": "A"
         }
       ],
@@ -1318,7 +1362,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH p AS (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE coalesce(m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) SELECT e.*, CASE plc_family(e.\"PLC\") WHEN 's7-300' THEN 'plc-detail-s7-300' WHEN 's7-1500' THEN 'plc-detail-s7-1500' WHEN 's7-1200' THEN 'plc-detail-s7-1200' ELSE 'plc-fleet' END AS \"detail\" FROM ( (SELECT s.ts AS \"time\", s.plc_id AS \"PLC\", 'verdict' AS \"source\", s.via AS \"path\", s.signal || ' ' || coalesce(s.prev, '—') || ' → ' || s.value AS \"event\" FROM plc_state_change s JOIN p USING (plc_id) WHERE $__timeFilter(s.ts)) UNION ALL (SELECT f.ts_fault, f.plc_id, 'fault before STOP', NULL, 'OB' || f.fault_ob || ', event class 0x' || upper(to_hex(f.ev_class::integer)) || ', fault id 0x' || upper(to_hex(f.flt_id::integer)) FROM plc_fault f JOIN p USING (plc_id) WHERE $__timeFilter(f.ts_fault)) UNION ALL (SELECT o.ts_plc, p.plc_id, 'error OB, newest call', o.via, o.ob || ' ' || o.fault_code || coalesce(' ' || o.fault_text, '') || ', ' || o.calls || ' calls since boot' FROM p CROSS JOIN unnest('{80,82,83,86,121,122}'::smallint[]) AS k(ob), LATERAL (SELECT * FROM plc_ob_call_text t WHERE t.plc_id = p.plc_id AND t.ob_nr = k.ob AND $__timeFilter(t.ts_plc) ORDER BY t.ts_plc DESC LIMIT 1) o) ORDER BY 1 DESC LIMIT 200) e ORDER BY 1 DESC",
+          "rawSql": "WITH p AS (SELECT r.plc_id FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id WHERE coalesce(i.manufacturer, m.vendor, '(unknown)') IN ($vendor) AND coalesce(r.area, '(none)') IN ($area) AND coalesce(r.family, m.family, '(unknown)') IN ($family) AND coalesce(r.model, '(unknown)') IN ($model)) SELECT e.*, CASE plc_family(e.\"PLC\") WHEN 's7-300' THEN 'plc-detail-s7-300' WHEN 's7-1500' THEN 'plc-detail-s7-1500' WHEN 's7-1200' THEN 'plc-detail-s7-1200' ELSE 'plc-fleet' END AS \"detail\" FROM ( (SELECT s.ts AS \"time\", s.plc_id AS \"PLC\", 'verdict' AS \"source\", s.via AS \"path\", s.signal || ' ' || coalesce(s.prev, '—') || ' → ' || s.value AS \"event\" FROM plc_state_change s JOIN p USING (plc_id) WHERE $__timeFilter(s.ts)) UNION ALL (SELECT f.ts_fault, f.plc_id, 'fault before STOP', NULL, 'OB' || f.fault_ob || ', event class 0x' || upper(to_hex(f.ev_class::integer)) || ', fault id 0x' || upper(to_hex(f.flt_id::integer)) FROM plc_fault f JOIN p USING (plc_id) WHERE $__timeFilter(f.ts_fault)) UNION ALL (SELECT o.ts_plc, p.plc_id, 'error OB, newest call', o.via, o.ob || ' ' || o.fault_code || coalesce(' ' || o.fault_text, '') || ', ' || o.calls || ' calls since boot' FROM p CROSS JOIN unnest('{80,82,83,86,121,122}'::smallint[]) AS k(ob), LATERAL (SELECT * FROM plc_ob_call_text t WHERE t.plc_id = p.plc_id AND t.ob_nr = k.ob AND $__timeFilter(t.ts_plc) ORDER BY t.ts_plc DESC LIMIT 1) o) ORDER BY 1 DESC LIMIT 200) e ORDER BY 1 DESC",
           "refId": "A"
         }
       ],
@@ -1351,12 +1395,12 @@
           "type": "grafana-postgresql-datasource",
           "uid": "timescale-edge"
         },
-        "definition": "SELECT DISTINCT coalesce(vendor, '(unknown)') FROM plc_model ORDER BY 1",
+        "definition": "SELECT DISTINCT coalesce(i.manufacturer, m.vendor, '(unknown)') FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id ORDER BY 1",
         "includeAll": true,
         "label": "Vendor",
         "multi": true,
         "name": "vendor",
-        "query": "SELECT DISTINCT coalesce(vendor, '(unknown)') FROM plc_model ORDER BY 1",
+        "query": "SELECT DISTINCT coalesce(i.manufacturer, m.vendor, '(unknown)') FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model LEFT JOIN plc_identity i ON i.plc_id = r.plc_id ORDER BY 1",
         "refresh": 1,
         "sort": 1,
         "type": "query"

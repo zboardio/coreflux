@@ -122,7 +122,8 @@ VERSION : 0.1
       IdOrder : Array[0..27] of Byte;      // 72  SZL 16#0111 index 1: order number
       IdFirmware : Array[0..27] of Byte;   // 100 SZL 16#0111 index 7: firmware
       IdSerial : Array[0..33] of Byte;     // 128 SZL 16#011C index 5: serial number
-      IdStation : Array[0..33] of Byte;    // 162 SZL 16#011C index 1: station name
+      IdType : Array[0..33] of Byte;       // 162 SZL 16#011C index 7: module type name, e.g. CPU 315-2 PN/DP. Not the station
+                                           //     name (index 1): that is a text each user sets per PLC in TIA, not read
       Led : Array[0..39] of Byte;          // 196 SZL 16#0074 index 0: 4 bytes per LED
       ModState : Array[0..127] of Byte;    // 236 SZL 16#0D91 index 0: 16 bytes per module, rack 0
       Protection : Array[0..39] of Byte;   // 364 SZL 16#0132 index 4
@@ -190,6 +191,7 @@ VERSION : 0.1
    VAR_TEMP
       tsDate : DInt;
       tsTime : DInt;
+      byteNo : Int;
    END_VAR
 BEGIN
    // OB100. The order is the point: nothing is zeroed before it is kept.
@@ -216,6 +218,16 @@ BEGIN
 
    "DB_PerfDiag".Step := 0;
    "DB_PerfDiag".Wait_s := 0;
+   // The identity is read again at every start (a firmware update always restarts the CPU), steps 0 to 3. Until then the
+   // four records are all zero, so a reader never sees the previous start's order number, firmware, serial or type as this one's.
+   FOR #byteNo := 0 TO 27 DO
+      "DB_PerfDiag".IdOrder[#byteNo] := B#16#00;
+      "DB_PerfDiag".IdFirmware[#byteNo] := B#16#00;
+   END_FOR;
+   FOR #byteNo := 0 TO 33 DO
+      "DB_PerfDiag".IdSerial[#byteNo] := B#16#00;
+      "DB_PerfDiag".IdType[#byteNo] := B#16#00;
+   END_FOR;
    "DB_PerfHealth".MPI.Seen := FALSE;
    "DB_PerfHealth".MPI.Healthy := FALSE;
    "DB_PerfHealth".MPI.Age_s := 0;
@@ -327,8 +339,10 @@ VERSION : 0.1
    END_VAR
 BEGIN
    // One SFC51 request at a time, spread over seconds, so it never holds OB1 up for long. Steps 0..3 identity,
-   // once per boot. Steps 4..8 repeat. An SZL this CPU does not answer leaves its RET_VAL in Ret and the state
-   // machine moves on. A reply too long for its array keeps what fits, which is what is wanted here.
+   // once per boot: order number, firmware, serial, module type name. Steps 4..8 repeat. An SZL this CPU does not
+   // answer leaves its RET_VAL in Ret and the state machine moves on. A reply too long for its array keeps what fits,
+   // which is what is wanted here. The station name (SZL 16#011C index 1) is not read: it is a text each user sets per
+   // PLC in TIA, so it says nothing about the CPU; step 3 reads the module type name (index 7) in its place.
    #stepNo := "DB_PerfDiag".Step;
    IF #stepNo < 0 OR #stepNo > 8 THEN
       #stepNo := 4;
@@ -350,7 +364,7 @@ BEGIN
       2:
          #retVal := RDSYSST(REQ := TRUE, SZL_ID := W#16#011C, INDEX := W#16#0005, BUSY => #isBusy, SZL_HEADER => #szlHeader, DR := "DB_PerfDiag".IdSerial);
       3:
-         #retVal := RDSYSST(REQ := TRUE, SZL_ID := W#16#011C, INDEX := W#16#0001, BUSY => #isBusy, SZL_HEADER => #szlHeader, DR := "DB_PerfDiag".IdStation);
+         #retVal := RDSYSST(REQ := TRUE, SZL_ID := W#16#011C, INDEX := W#16#0007, BUSY => #isBusy, SZL_HEADER => #szlHeader, DR := "DB_PerfDiag".IdType);
       4:
          #retVal := RDSYSST(REQ := TRUE, SZL_ID := W#16#0074, INDEX := W#16#0000, BUSY => #isBusy, SZL_HEADER => #szlHeader, DR := "DB_PerfDiag".Led);
       5:

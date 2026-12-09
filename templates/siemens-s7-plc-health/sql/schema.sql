@@ -21,8 +21,8 @@ $$;
 
 -- The firmware version from plc_diag_state.firmware_hex, DB_PerfDiag.IdFirmware: the 28-byte SZL 0x0111 index 7 record
 -- as RDSYSST wrote it — Index (2), MlfB (20), BGTyp (2), Ausbg (2: 'V' and the major), Ausbe (2: minor, patch).
--- NULL when it is not that shape: the panel then shows the raw hex. The order number, serial and station name are
--- ASCII and arrive as text already (the decoder's _text()).
+-- NULL when it is not that shape: the panel then shows the raw hex. The order number and serial are ASCII and arrive as
+-- text already (the decoder's _text()). The PLC's identity as the pages show it is plc_identity (below), every family.
 CREATE OR REPLACE FUNCTION plc_firmware(firmware_hex text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE WHEN length($1) = 56 AND $1 ~ '^[0-9a-fA-F]+$' AND lower(substr($1, 49, 2)) = '56'
               THEN 'V' || get_byte(decode($1, 'hex'), 25) || '.' || get_byte(decode($1, 'hex'), 26) || '.'
@@ -44,20 +44,23 @@ UPDATE plc_registry SET family = 's7-300', model = 'CPU 315-2 PN/DP', order_no =
 WHERE plc_id = 'acme-site01-plc01' AND family IS NULL;
 -- RD_SYS_T on an S7-1500 is UTC, whatever the CPU's local-time setting: clock_zone 'UTC' always.
 INSERT INTO plc_registry (plc_id, clock_zone, description, family, model, order_no)
-VALUES ('acme-site01-plc02', 'UTC', 'CPU 1511-1 PN, FW V2.6, PN only (PUT/GET)', 's7-1500', 'CPU 1511-1 PN', '6ES7 511-1AK02-0AB0')
+VALUES ('acme-site01-plc02', 'UTC', 'CPU 1511-1 PN, PN only (PUT/GET)', 's7-1500', 'CPU 1511-1 PN', '6ES7 511-1AK02-0AB0')
 ON CONFLICT (plc_id) DO NOTHING;
 -- The fleet columns (the fleet overview and the path-aware detail page). The MODEL is the
 -- hardware (plc_model, plc_fleet.sql: family, the interfaces it offers, the default maximum cycle time); these are the
 -- DEVICE: `paths` = the reading paths IN USE, in the decoder's PLCS order (a 315-2 PN/DP may be read over PN only; every
 -- path-shaped panel and rule iterates this list, never a hard-coded MPI/PN), `area` = where it sits (the fleet's filter),
--- `watchdog_ms` = its configured maximum cycle time (NULL = the model's default), `firmware` = as configured, shown when
--- the CPU does not report one (an S7-1500 on TIA V15.1 has no Get_IM_Data). Filled once per PLC, never overwritten.
+-- `watchdog_ms` = its configured maximum cycle time (NULL = the model's default). Filled once per PLC, never overwritten.
 -- These rows and the decoder's PLCS are kept equal by hand: one registry row per PLC the broker reads, its paths in
 -- PLCS order. A second path added later: UPDATE plc_registry SET paths = '{PN,MPI}' WHERE plc_id = '…'.
+-- The configured `firmware` went on 2026-12-09: every CPU reports its own after every start (plc_identity, below),
+-- and a configured one goes stale with the first firmware update. The registrations' descriptions lose their "FW …" too.
 ALTER TABLE plc_registry ADD COLUMN IF NOT EXISTS paths text[], ADD COLUMN IF NOT EXISTS area text,
-                         ADD COLUMN IF NOT EXISTS watchdog_ms integer, ADD COLUMN IF NOT EXISTS firmware text;
+                         ADD COLUMN IF NOT EXISTS watchdog_ms integer;
+ALTER TABLE plc_registry DROP COLUMN IF EXISTS firmware;
+UPDATE plc_registry SET description = regexp_replace(description, ', FW V[0-9.]+', '') WHERE description ~ ', FW V[0-9.]+';
 UPDATE plc_registry SET paths = '{PN}', area = 'site01' WHERE plc_id = 'acme-site01-plc01' AND paths IS NULL;
-UPDATE plc_registry SET paths = '{PN}', area = 'site01', firmware = 'V2.6' WHERE plc_id = 'acme-site01-plc02' AND paths IS NULL;
+UPDATE plc_registry SET paths = '{PN}', area = 'site01' WHERE plc_id = 'acme-site01-plc02' AND paths IS NULL;
 -- Since 2026-11-19 a PLC REGISTERS ITSELF: the broker sends its row once a minute (the decoder's registration(), kind
 -- "Register"), plc_ingest() inserts it when missing and its model into plc_model the same way; nothing here per PLC. The two
 -- rows above predate that and stay. A change to a registered row (area, watchdog_ms …) is an UPDATE: the writer cannot.
@@ -194,7 +197,8 @@ SET info1 = ('x' || substr(entry_hex, 13, 4))::bit(16)::integer,
 WHERE info1 IS NULL AND entry_hex ~ '^[0-9a-fA-F]{40}$';
 
 -- DB_PerfDiag's state, per read. The SZL parts stay raw until each is proven on the CPU: ret holds its answer per step.
--- Identity: order_no, serial, station as text; firmware_hex raw, read as text by plc_firmware().
+-- Identity: order_no and serial as text, firmware_hex raw (read as text by plc_firmware()); the serial stays here, it never
+-- leaves the node. The identity's change record is plc_identity_change (below).
 CREATE TABLE IF NOT EXISTS plc_diag_state (
     ts              timestamptz NOT NULL DEFAULT now(),
     plc_id          text        NOT NULL,
@@ -204,7 +208,6 @@ CREATE TABLE IF NOT EXISTS plc_diag_state (
     order_no        text,
     firmware_hex    text,
     serial          text,
-    station         text,
     led_count       integer,
     led_hex         text,
     mod_count       integer,
@@ -217,8 +220,11 @@ CREATE INDEX IF NOT EXISTS plc_diag_state_plc_ts ON plc_diag_state (plc_id, ts D
 -- DB_PerfDiag layout 2, the S7-1500 (2026-11-10, PLC02): the same row per read, these columns instead of the SZL ones,
 -- NULL on an S7-300's rows. led: LED's RET_VAL for 1 RUN/STOP, 2 ERROR, 3 MAINT (1 off, 2/3 colour 1/2 on, 4/5 flashing,
 -- 6 alternating, negative = refused); rt_ret: RT_INFO's RET_VAL for modes 11, 23, 24, 25; comm_load_pct and the cycle
--- from RT_INFO; mod_*: ModuleStates, reserved by the kit (zero until it reads them); im0_hex: I&M0, reserved (no
--- Get_IM_Data on TIA V15.1 / FW V2.6). One ALTER per column: a hypertable with compression takes them one at a time.
+-- from RT_INFO; mod_*: ModuleStates, reserved by the kit (zero until it reads them); im0_hex: I&M0 as the kit's
+-- Get_IM_Data (FB888) wrote it, 54 bytes and zeros, im_status its STATUS (16#FFFF = not read since this start, 0 = read).
+-- Get_IM_Data works on a CPU 1511-1 PN on FW V2.6 in TIA V15.1, and on PLCSIM Advanced's 1516 and 1214C G2 alike (measured
+-- 2026-12-08/09; it needs an instance: called without one, TIA says "Invalid function name"). One ALTER per column: a hypertable with
+-- compression takes them one at a time.
 ALTER TABLE plc_diag_state ADD COLUMN IF NOT EXISTS led integer[];
 ALTER TABLE plc_diag_state ADD COLUMN IF NOT EXISTS rt_ret integer[];
 ALTER TABLE plc_diag_state ADD COLUMN IF NOT EXISTS im_status integer;
@@ -230,6 +236,9 @@ ALTER TABLE plc_diag_state ADD COLUMN IF NOT EXISTS mod_ret integer;
 ALTER TABLE plc_diag_state ADD COLUMN IF NOT EXISTS mod_configured_hex text;
 ALTER TABLE plc_diag_state ADD COLUMN IF NOT EXISTS mod_problem_hex text;
 ALTER TABLE plc_diag_state ADD COLUMN IF NOT EXISTS im0_hex text;
+-- station (SZL 0x011C index 1) went on 2026-12-09: it is the station name each user types in TIA, so it
+-- identifies nothing; the kit reads the module type name (index 7) in its place, which reaches plc_identity_change.
+ALTER TABLE plc_diag_state DROP COLUMN IF EXISTS station;
 
 -- The S7-1500's error OBs (DB_PerfDiag layout 2, one slot each for OB80, 82, 83, 86, 121, 122): the newest call of each
 -- OB, one row per call the reads saw (a busy OB, such as the bench's OB122 at 2,000 calls a second, gives one per read;
@@ -311,6 +320,60 @@ CREATE TABLE IF NOT EXISTS plc_state_change (
     PRIMARY KEY (plc_id, via, signal, ts)
 );
 
+-- The PLC's identity, every change of it (2026-12-09): each CPU reads its own after every start (the S7-300 by RDSYSST, the S7-1500/1200 by Get_IM_Data), the
+-- decoder sends it with every DB_PerfDiag read ("identity": the maker, designation, article number, firmware, with
+-- _nameplate's key names), and
+-- plc_ingest() adds one row per key whose value differs from the newest row of that key. A firmware update always restarts
+-- the CPU, so a row says "first seen running V2.6.1 at the start of <boot>": ts = when the broker first read it, boot = the
+-- CPU's start it was read in (plc_boot.ts_boot, the CPU's own clock), old NULL on a PLC's first row (the record starts).
+-- A value the CPU has not reported (not read yet, refused) is no change: NULL never makes a row. A few rows per PLC a
+-- year: kept forever, no policy. The unique key folds the same change arriving over two paths at once.
+CREATE TABLE IF NOT EXISTS plc_identity_change (
+    ts      timestamptz NOT NULL DEFAULT now(),
+    plc_id  text        NOT NULL,
+    boot    timestamptz,
+    field   text        NOT NULL,   -- manufacturerName | manufacturerProductDesignation | manufacturerProductArticleNumber | deviceFirmwareVersion
+    old     text,
+    new     text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS plc_identity_change_uk ON plc_identity_change (plc_id, field, boot, new) NULLS NOT DISTINCT;
+CREATE INDEX IF NOT EXISTS plc_identity_change_plc ON plc_identity_change (plc_id, field, ts DESC);
+
+-- What plc_ingest() compares a read's identity with, SECURITY DEFINER because the writer may INSERT only (as
+-- plc_tail_anchor): the newest value of each key, and the boot a change would be filed under, the PLC's newest stored
+-- boot. settled is false while that boot is not the CPU's current one: a DB_PerfDiag read after a restart can arrive
+-- before the DB_PerfMon read that stores the new boot, and its boot_end (the boot that ended, kept by the start OB) is
+-- then the newest stored boot; the change waits for the next read. Also false before any boot is stored.
+CREATE OR REPLACE FUNCTION plc_identity_anchor(pid text, ended_date integer, ended_time integer)
+RETURNS TABLE (boot timestamptz, settled boolean, known jsonb)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT b.ts_boot,
+         coalesce(b.boot_date IS NOT NULL AND NOT (b.boot_date = ended_date AND b.boot_time = ended_time), false),
+         coalesce((SELECT jsonb_object_agg(n.field, n.new)
+                   FROM (SELECT DISTINCT ON (c.field) c.field, c.new FROM plc_identity_change c
+                         WHERE c.plc_id = pid ORDER BY c.field, c.ts DESC) n), '{}'::jsonb)
+  FROM (SELECT 1) one
+  LEFT JOIN LATERAL (SELECT x.boot_date, x.boot_time, x.ts_boot FROM plc_boot x WHERE x.plc_id = pid
+                     ORDER BY x.first_seen DESC NULLS LAST, x.ts_boot DESC NULLS LAST LIMIT 1) b ON true
+$$;
+
+-- The newest identity per registered PLC, in the keys the pages and the public fleet use: what the CPU reported
+-- (manufacturer, designation, article_number, firmware: NULL until it has), the configured family in its maker's words and
+-- simulated, and firmware_since = the boot of the change that brought the current firmware ("running since", the CPU's
+-- clock). Replaces plc_firmware_of() and the configured plc_registry.firmware (2026-12-09).
+CREATE OR REPLACE VIEW plc_identity AS
+SELECT r.plc_id, k.v->>'manufacturerName' AS manufacturer, k.v->>'manufacturerProductDesignation' AS designation,
+       CASE r.family WHEN 's7-300' THEN 'SIMATIC S7-300' WHEN 's7-1500' THEN 'SIMATIC S7-1500' WHEN 's7-1200' THEN 'SIMATIC S7-1200'
+                     ELSE r.family END AS family,
+       k.v->>'manufacturerProductArticleNumber' AS article_number, k.v->>'deviceFirmwareVersion' AS firmware,
+       coalesce(r.simulated, false) AS simulated, f.boot AS firmware_since
+FROM plc_registry r
+LEFT JOIN LATERAL (SELECT jsonb_object_agg(n.field, n.new) AS v
+                   FROM (SELECT DISTINCT ON (c.field) c.field, c.new FROM plc_identity_change c
+                         WHERE c.plc_id = r.plc_id ORDER BY c.field, c.ts DESC) n) k ON true
+LEFT JOIN LATERAL (SELECT c.boot FROM plc_identity_change c WHERE c.plc_id = r.plc_id AND c.field = 'deviceFirmwareVersion'
+                   ORDER BY c.ts DESC LIMIT 1) f ON true;
+
 -- The boot a restart's leftover ring slots can belong to (2026-11-22): the boot of this PLC the historian stored last
 -- before the current one (by first_seen, the arrival order a CPU clock cannot disturb), its newest stored record and,
 -- when known, its last Seq from plc_boot_end. SECURITY DEFINER because the writer may INSERT only: it reads these three
@@ -338,6 +401,7 @@ DECLARE
     hdr   jsonb := msg->'header';
     rej   jsonb := coalesce(msg->'rejected', '{}'::jsonb);
     prev  record;
+    ident record;
     cur_ts timestamptz;
 BEGIN
     IF kind = 'Register' THEN
@@ -348,14 +412,14 @@ BEGIN
         -- table has one unique key, so nothing else changes. A registration that fails for any other reason must not fail
         -- the store route's statement: a failed statement there was measured to cost neighbouring messages too, so it
         -- becomes a WARNING in the database log.
+        -- No firmware and no vendor since 2026-12-09: the CPU reports both (plc_identity); plc_fleet.sql names a model's vendor.
         BEGIN
-            INSERT INTO plc_model (model, family, interfaces, description, vendor)
-            VALUES (msg->>'model', msg->>'family', '{}', 'registered by the broker; not yet listed in plc_fleet.sql', msg->>'vendor')
+            INSERT INTO plc_model (model, family, interfaces, description)
+            VALUES (msg->>'model', msg->>'family', '{}', 'registered by the broker; not yet listed in plc_fleet.sql')
             ON CONFLICT DO NOTHING;
-            INSERT INTO plc_registry (plc_id, clock_zone, description, family, model, order_no, paths, area, firmware, simulated)
+            INSERT INTO plc_registry (plc_id, clock_zone, description, family, model, order_no, paths, area, simulated)
             VALUES (pid, coalesce(msg->>'clock_zone', 'UTC'), msg->>'description', msg->>'family', msg->>'model', msg->>'order_no',
-                    ARRAY(SELECT jsonb_array_elements_text(msg->'paths')), msg->>'area', msg->>'firmware',
-                    (msg->>'simulated')::boolean)
+                    ARRAY(SELECT jsonb_array_elements_text(msg->'paths')), msg->>'area', (msg->>'simulated')::boolean)
             ON CONFLICT DO NOTHING;
         EXCEPTION WHEN OTHERS THEN
             RAISE WARNING 'plc_ingest: registration of % failed: %', pid, SQLERRM;
@@ -448,6 +512,24 @@ BEGIN
                     (msg#>>'{fault,ob}')::smallint, (msg#>>'{fault,ev_class}')::smallint, (msg#>>'{fault,flt_id}')::smallint)
             ON CONFLICT DO NOTHING;
         END IF;
+        -- The identity (2026-12-09): one row per key that differs from its newest row, filed under the CPU's current boot
+        -- (plc_identity_anchor: not before that boot is stored). NULL = not reported, never a change. A failure here must
+        -- not fail the store route's statement (it was measured to cost neighbouring messages too): a WARNING instead.
+        IF jsonb_typeof(msg->'identity') = 'object' THEN
+            BEGIN
+                SELECT * INTO ident FROM plc_identity_anchor(pid, (msg#>>'{boot_end,date}')::integer, (msg#>>'{boot_end,time}')::integer);
+                IF ident.settled THEN
+                    INSERT INTO plc_identity_change (plc_id, boot, field, old, new)
+                    SELECT pid, ident.boot, i.key, ident.known->>i.key, i.value
+                    FROM jsonb_each_text(msg->'identity') AS i
+                    WHERE i.key IN ('manufacturerName', 'manufacturerProductDesignation', 'manufacturerProductArticleNumber', 'deviceFirmwareVersion')
+                      AND i.value IS NOT NULL AND i.value IS DISTINCT FROM ident.known->>i.key
+                    ON CONFLICT DO NOTHING;
+                END IF;
+            EXCEPTION WHEN OTHERS THEN
+                RAISE WARNING 'plc_ingest: identity of % failed: %', pid, SQLERRM;
+            END;
+        END IF;
         IF msg->>'layout' = '2' THEN
             -- DB_PerfDiag layout 2 (S7-1500, S7-1200): no SZL copies and no diagnostic buffer; the error OBs' slots instead. Its
             -- newest call is "newest", not "fault", so the plc_fault insert above never takes it (see plc_ob_call).
@@ -472,9 +554,9 @@ BEGIN
             END IF;
             RETURN;
         END IF;
-        INSERT INTO plc_diag_state (plc_id, via, diag_seq, ret, order_no, firmware_hex, serial, station, led_count, led_hex, mod_count, mod_hex, protection_hex, connections_hex)
+        INSERT INTO plc_diag_state (plc_id, via, diag_seq, ret, order_no, firmware_hex, serial, led_count, led_hex, mod_count, mod_hex, protection_hex, connections_hex)
         VALUES (pid, route, (msg->>'diag_seq')::integer, ARRAY(SELECT jsonb_array_elements_text(msg->'ret')::integer), msg->>'order_no', msg->>'firmware_hex',
-                msg->>'serial', msg->>'station', (msg->>'led_count')::integer, msg->>'led_hex', (msg->>'mod_count')::integer, msg->>'mod_hex',
+                msg->>'serial', (msg->>'led_count')::integer, msg->>'led_hex', (msg->>'mod_count')::integer, msg->>'mod_hex',
                 msg->>'protection_hex', msg->>'connections_hex');
         INSERT INTO plc_diag_event (ts_plc, plc_id, event_id, priority, ob_nr, entry_hex, info1, info2, cause_id)
         SELECT plc_stamp(e.stamp_date, e.stamp_time, zone), pid, e.event_id, e.priority, e.ob_nr, e.entry_hex, e.info1, e.info2, e.cause_id
@@ -509,7 +591,8 @@ $$;
 --   5 min     plc_cycle_5m                                       2 years    no            every 5 min, window now-1h … now-5min
 --   1 hour    plc_cycle_1h, plc_read_1h, plc_health_1h,
 --             plc_clock_1h                                       forever    no            every hour,  window now-3h … now-1h
---   events    plc_diag_event, plc_boot, plc_boot_end, plc_fault  forever    no            —   (a few rows a day: no policy)
+--   events    plc_diag_event, plc_boot, plc_boot_end, plc_fault,
+--             plc_state_change, plc_identity_change              forever    no            —   (a few rows a day: no policy)
 --
 -- Every bucket is materialized within hours of its raw rows arriving (the refresh windows above), and the raw rows go
 -- at 180 days: each bucket is in its aggregate ~180 days before its raw data is dropped. The rows that arrive late

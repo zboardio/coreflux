@@ -20,8 +20,8 @@ CREATE TABLE IF NOT EXISTS plc_model (
     watchdog_default_ms integer NOT NULL DEFAULT 150,   -- TIA's preset maximum cycle time; a PLC's own: plc_registry.watchdog_ms
     description         text
 );
--- vendor (2026-11-23): the OEM, the first column of every overview (the kit grows beyond Siemens, plan
--- 2026-11-plc-stack-expansion). A model the broker registers brings it (plc_ingest(), kind Register).
+-- vendor (2026-11-23): the OEM of the MODEL, the fleet's filter until a PLC has reported its maker (plc_identity, every
+-- family since 2026-12-09); a model the broker registers comes without one and gets it here.
 ALTER TABLE plc_model ADD COLUMN IF NOT EXISTS vendor text;
 -- Git is the source: a re-apply puts every row back as written here.
 INSERT INTO plc_model (model, vendor, family, interfaces, watchdog_default_ms, description) VALUES
@@ -30,7 +30,7 @@ INSERT INTO plc_model (model, vendor, family, interfaces, watchdog_default_ms, d
     ('CPU 1214C AC/DC/Rly G2', 'Siemens', 's7-1200', '{X1 PN}', 150, 'S7-1200 G2, one PROFINET interface (two ports)')
 ON CONFLICT (model) DO UPDATE SET vendor = EXCLUDED.vendor, family = EXCLUDED.family, interfaces = EXCLUDED.interfaces,
                                   watchdog_default_ms = EXCLUDED.watchdog_default_ms, description = EXCLUDED.description;
--- A model the broker registered before it sent a vendor (CPU 1516-3 PN/DP, 2026-11-19): the S7 families are Siemens'.
+-- A model the broker registered (CPU 1516-3 PN/DP, 2026-11-19; a registration names no vendor): the S7 families are Siemens'.
 UPDATE plc_model SET vendor = 'Siemens' WHERE vendor IS NULL AND family LIKE 's7-%';
 
 -- ── the PLC as data ───────────────────────────────────────────────────────────────────────────────────────────
@@ -48,14 +48,8 @@ CREATE OR REPLACE FUNCTION plc_watchdog_ms(p text) RETURNS integer LANGUAGE sql 
   WHERE r.plc_id = p
 $$;
 
--- The firmware it runs: what the CPU reports (an S7-300's SZL 0x0111 index 7, read by plc_firmware(); the raw hex when
--- the record has another shape), else as configured (plc_registry.firmware: an S7-1500 on FW V2.6 reports none).
-CREATE OR REPLACE FUNCTION plc_firmware_of(p text) RETURNS text LANGUAGE sql STABLE AS $$
-  SELECT coalesce((SELECT coalesce(plc_firmware(d.firmware_hex), d.firmware_hex) FROM plc_diag_state d
-                   WHERE d.plc_id = p AND plc_family(p) = 's7-300' AND d.firmware_hex IS NOT NULL AND d.ts > now() - interval '1 day'
-                   ORDER BY d.ts DESC LIMIT 1),
-                  (SELECT firmware FROM plc_registry WHERE plc_id = p))
-$$;
+-- The firmware it runs and since when: plc_identity (schema.sql), what the CPU itself reported, every family (2026-12-09;
+-- plc_firmware_of() and the configured plc_registry.firmware went, the function at the end of this file).
 
 -- ── the evidence ─────────────────────────────────────────────────────────────────────────────────────────────
 -- The broker sends anything for this PLC: a read, failed or not, in the last 90 s (3 PerfMon reads of a path).
@@ -224,10 +218,10 @@ $$;
 -- Dropped and created, so a changed column list applies.
 DROP VIEW IF EXISTS plc_latest;
 CREATE VIEW plc_latest AS
-SELECT r.plc_id, coalesce(m.vendor, '(unknown)') AS vendor, coalesce(r.simulated, false) AS simulated,
+SELECT r.plc_id, coalesce(i.manufacturer, m.vendor, '(unknown)') AS vendor, coalesce(r.simulated, false) AS simulated,
        coalesce(r.area, '(none)') AS area, coalesce(r.family, m.family, '(unknown)') AS family,
        coalesce(r.model, '(unknown)') AS model, r.order_no,
-       coalesce(plc_firmware_of(r.plc_id), '(unknown)') AS firmware,
+       coalesce(i.firmware, '(unknown)') AS firmware, i.firmware_since,
        coalesce(r.paths, '{}') AS paths, cardinality(coalesce(r.paths, '{}')) AS paths_total, ps.paths_online, ps.path_states,
        a.alive, st.state, plc_state_text(st.state) AS state_text, hs.health,
        c.cyc_avg_ms, c.cyc_max_ms, c5.cyc_max_5m_ms, w.watchdog_ms,
@@ -242,6 +236,7 @@ SELECT r.plc_id, coalesce(m.vendor, '(unknown)') AS vendor, coalesce(r.simulated
             ELSE 0 END AS severity
 FROM plc_registry r
 LEFT JOIN plc_model m ON m.model = r.model
+LEFT JOIN plc_identity i ON i.plc_id = r.plc_id
 CROSS JOIN LATERAL (SELECT coalesce(r.watchdog_ms, m.watchdog_default_ms, 150) AS watchdog_ms) w
 CROSS JOIN LATERAL (SELECT plc_alive(r.plc_id) AS alive OFFSET 0) a
 CROSS JOIN LATERAL (SELECT plc_cpu_state(r.plc_id) AS state OFFSET 0) st
@@ -259,11 +254,15 @@ LEFT JOIN LATERAL (SELECT cyc_avg_ms, cyc_max_ms FROM plc_cycle WHERE plc_id = r
 LEFT JOIN LATERAL (SELECT max(cyc_max_ms) AS cyc_max_5m_ms FROM plc_cycle
                    WHERE plc_id = r.plc_id AND ts_plc > now() - interval '5 minutes') c5 ON true;
 
+-- plc_firmware_of() went on 2026-12-09: its one reader here was plc_latest, which reads plc_identity now, so it
+-- can be dropped only after the view above is created again. Its readers elsewhere (the node's Grafana) read plc_identity.
+DROP FUNCTION IF EXISTS plc_firmware_of(text);
+
 -- role.sql's pattern: SELECT for the reader, when it exists (role.sql creates it, and grants this again on every apply).
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'grafana_reader') THEN
-        GRANT SELECT ON plc_model, plc_latest TO grafana_reader;
+        GRANT SELECT ON plc_model, plc_latest, plc_identity, plc_identity_change TO grafana_reader;
     END IF;
 END
 $$;

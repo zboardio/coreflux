@@ -7,14 +7,20 @@
 // those OBs changes. It writes only to the DBs in this file, and the only thing written from outside is each path's Echo
 // byte in "DB_PerfHealth".
 //
-// A reader decodes by offset, big-endian, so every DB here has optimized access off, and a layout change raises that
-// DB's LayoutVersion. DB_PerfMon's read part (0..8231), DB_PerfDiag's read part (0..323) and DB_PerfHealth are
+// The CPU's identity: "FB_PerfIdentity" (FB888) reads the CPU's own I&M0 with Get_IM_Data into "DB_PerfDiag".IM0 after
+// every start, through its instance "IDB_PerfIdentity" (DB888), called by "FC_PerfDiag" on the CpuHwId the OB880 line
+// already passes ("Local~Common"). Nothing new for the user to wire. The same FB as the S7-1500 kit's.
+//
+// A reader decodes by offset, big-endian, so every DB a reader reads has optimized access off, and a layout change raises
+// that DB's LayoutVersion. DB_PerfMon's read part (0..8231), DB_PerfDiag's read part (0..323) and DB_PerfHealth are
 // byte-identical to the S7-1500 kit's; DB_PerfDiag names its family in CpuFamily.
 //
-// Retain: no DATA_BLOCK below carries NON_RETAIN, so TIA creates all three DBs RETAINED (whole block, standard access).
-// Measured in TIA V21 (2026-11-20): a source generated from a non-retained standard DB has NON_RETAIN on the line after
-// VERSION, one from a retained DB has nothing there. Keep it so: the ring, the boot facts and the counters must survive
-// a STOP and a power loss. Check the Retain box held after generating (the guide, step 5).
+// Retain: none of the three DBs a reader reads carries NON_RETAIN, so TIA creates them RETAINED (whole block, standard
+// access). Measured in TIA V21 (2026-11-20): a source generated from a non-retained standard DB has NON_RETAIN on the line
+// after VERSION, one from a retained DB has nothing there. Keep it so: the ring, the boot facts and the counters must
+// survive a STOP and a power loss. Check the Retain box held after generating (the guide, step 5). The one exception is
+// "IDB_PerfIdentity", the instance DB of "FB_PerfIdentity": nobody reads it, it holds only one start's read in progress,
+// so it is optimized (as its FB) and not retained, on purpose; it costs no retentive memory.
 //
 // What an S7-1200 does not have, and what the kit does instead:
 //   RT_INFO          no communication load: CommLoad_pct is -1 in every record and in DB_PerfDiag. The cycle figures of
@@ -149,7 +155,8 @@ VERSION : 0.1
       // The CPU, read by "FC_PerfDiag"
       Led : Array[0..7] of Int;       // 180 RET_VAL of LED: [0] RUN/STOP, [1] ERROR, [2] MAINT, [3..7] not read. 1 off,
                                       //     2/3 colour 1/2 on, 4/5 flashing, 6 alternating; negative = refused
-      ImStatus : Word;                // 196 reserved: an identity read (I&M0), 0 = none
+      ImStatus : Word;                // 196 16#FFFF = IM0 not read since this start ("FC_PerfBoot" sets it); else the STATUS
+                                      //     of the last completed Get_IM_Data, 0 = IM0 holds this CPU's I&M0
       RtRet : Array[0..3] of Int;     // 198 [0] -1: no communication load on this family. [1..3] 0: the three cycle
                                       //     figures below are written, from the kit's own measurement
       Spare206 : Int;                 // 206
@@ -161,12 +168,14 @@ VERSION : 0.1
       ModProblem : Array[0..15] of Byte;      // 240 reserved: ModuleStates, modules with a problem
       ModRet : Int;                   // 256 reserved
       Spare258 : Int;                 // 258
-      IM0 : Array[0..63] of Byte;     // 260 reserved: I&M0 of the CPU (order number, serial, revisions), not read yet
+      IM0 : Array[0..63] of Byte;     // 260 the CPU's I&M0, Get_IM_Data IM_TYPE 0, 54 bytes, the rest zero: 0 Manufacturer_ID,
+                                      //     2 Order_ID, 22 Serial_Number, 38 Hardware_Revision, 40 Software_Revision ('V' and
+                                      //     three numbers), 44 Revision_Counter .. 52 I&M_Supported. Zeroed at every start
       // Work area, 324.., not part of a read
       Step : Int;                     // 324 0 = just booted; the startup OB sets it back to 0
       Wait_s : Int;                   // 326 seconds until the next step
-      StepEvery_s : Int := 2;         // 328 seconds between two reads of the LEDs
-      ImBusy : Bool;                  // 330.0 reserved
+      StepEvery_s : Int := 2;         // 328 seconds between two reads of the LEDs, and between identity attempts
+      ImBusy : Bool;                  // 330.0 reserved, unused: the identity read keeps its state in "IDB_PerfIdentity"
       PrevLed : Array[0..7] of Int;   // 332 to see an LED change
       // DB_PerfMon's boot facts, kept here because this DB is retained and DB_PerfMon need not be
       KeepBootDate : DInt;            // 348
@@ -217,6 +226,7 @@ VERSION : 0.1
       tsDate : DInt;
       tsTime : DInt;
       slotNo : Int;
+      byteNo : Int;
    END_VAR
 BEGIN
    // The kit startup OB. The order is the point: nothing is zeroed before it is kept.
@@ -259,6 +269,12 @@ BEGIN
 
    "DB_PerfDiag".Step := 0;
    "DB_PerfDiag".Wait_s := 0;
+   // The identity is read again at every start (a firmware update always restarts the CPU): until "FB_PerfIdentity" has
+   // read it, IM0 is all zero and ImStatus 16#FFFF, so a reader never sees the previous start's identity as this one's.
+   "DB_PerfDiag".ImStatus := W#16#FFFF;
+   FOR #byteNo := 0 TO 63 DO
+      "DB_PerfDiag".IM0[#byteNo] := B#16#00;
+   END_FOR;
    "DB_PerfHealth".Reserve.Seen := FALSE;
    "DB_PerfHealth".Reserve.Healthy := FALSE;
    "DB_PerfHealth".Reserve.Age_s := 0;
@@ -391,6 +407,65 @@ BEGIN
    END_IF;
 END_FUNCTION
 
+// "FB_PerfIdentity" (FB888): the CPU's own I&M0 (manufacturer, order number, serial, hardware and software revision) with
+// Get_IM_Data, IM_TYPE 0, on the CPU's "Local~Common" (the CpuHwId the kit's LED call takes), into "DB_PerfDiag".IM0, 54
+// bytes. Get_IM_Data needs an instance: it is a multi-instance here (imRead), the form that compiled and read I&M0 on a
+// CPU 1511-1 PN FW V2.6 in TIA V15.1, on a simulated CPU 1516-3 PN/DP and on a simulated S7-1200 G2 in TIA V21. Called
+// as a function (no instance) TIA answers "Invalid function name": that was the call, not the firmware or TIA version.
+// It reads while "DB_PerfDiag".ImStatus says no good read since this start: 16#FFFF ("FC_PerfBoot" sets it), or a
+// STATUS other than 0 (the last read ended in error), or an IM0 with no manufacturer (a kit downloaded in RUN, with no
+// start since). One read at a time (one instance), a new attempt no sooner than StepEvery_s seconds after the last one
+// ended. Until a read succeeds, ImStatus keeps the reason the last one failed.
+FUNCTION_BLOCK "FB_PerfIdentity"
+VERSION : 0.1
+   VAR_INPUT
+      Tick1s : Bool;
+      CpuHwId : HW_IO;          // the CPU's Hw_SubModule, "Local~Common", from "FC_PerfDiag"
+   END_VAR
+   VAR
+      imRead : Get_IM_Data;
+      retryWait_s : Int;        // seconds until the next attempt
+   END_VAR
+BEGIN
+   IF "DB_PerfDiag".ImStatus = W#16#0000 AND ("DB_PerfDiag".IM0[0] <> B#16#00 OR "DB_PerfDiag".IM0[1] <> B#16#00) THEN
+      RETURN;   // read since this start: nothing to do
+   END_IF;
+   IF #Tick1s AND #retryWait_s > 0 THEN
+      #retryWait_s := #retryWait_s - 1;
+   END_IF;
+   IF #retryWait_s > 0 THEN
+      RETURN;
+   END_IF;
+
+   #imRead(LADDR := #CpuHwId, IM_TYPE := 0, DATA := "DB_PerfDiag".IM0);
+   IF #imRead.DONE THEN
+      "DB_PerfDiag".ImStatus := #imRead.STATUS;   // 0
+      #retryWait_s := "DB_PerfDiag".StepEvery_s;
+   ELSIF #imRead.ERROR THEN
+      IF #imRead.STATUS = W#16#0000 THEN
+         "DB_PerfDiag".ImStatus := W#16#FFFF;     // never 0 for a read that failed
+      ELSE
+         "DB_PerfDiag".ImStatus := #imRead.STATUS;
+      END_IF;
+      #retryWait_s := "DB_PerfDiag".StepEvery_s;
+   END_IF;
+END_FUNCTION_BLOCK
+
+// "IDB_PerfIdentity" (DB888): the single instance DB of "FB_PerfIdentity", in the form TIA writes when it generates a
+// source from an instance DB (the FB's name in place of a STRUCT). NOT PROVEN YET on an import: if TIA refuses this block,
+// let TIA create the instance itself (Add new block, Data block, type "FB_PerfIdentity", name IDB_PerfIdentity, number
+// 888), delete this block from the source and generate again (the guide, step 4). Optimized and not retained on purpose:
+// nobody reads it from outside, and it holds only the read in progress.
+DATA_BLOCK "IDB_PerfIdentity"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"FB_PerfIdentity"
+
+BEGIN
+
+END_DATA_BLOCK
+
 FUNCTION "FC_PerfDiag" : Void
 VERSION : 0.1
    VAR_INPUT
@@ -404,11 +479,15 @@ VERSION : 0.1
    END_VAR
 BEGIN
    // The LEDs every StepEvery_s seconds, and the cycle figures an S7-1500 takes from RT_INFO, here from the kit's own
-   // measurement. No identity read yet: IM0 stays reserved and the reader takes the identity from its configuration.
+   // measurement; the CPU's identity after each start.
    IF "DB_PerfDiag".Step = 0 THEN
       "DB_PerfDiag".Step := 1;
       "DB_PerfDiag".Wait_s := 0;
    END_IF;
+
+   // The identity (I&M0), through the FB's instance DB, never the FB's own name. Called every cycle, because Get_IM_Data
+   // takes several cycles to finish; it returns at once when there is nothing to read.
+   "IDB_PerfIdentity"(Tick1s := #Tick1s, CpuHwId := #CpuHwId);
 
    IF #Tick1s AND "DB_PerfDiag".Wait_s > 0 THEN
       "DB_PerfDiag".Wait_s := "DB_PerfDiag".Wait_s - 1;

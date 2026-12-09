@@ -404,6 +404,49 @@ groups:
           summary: '{{ $labels.plc_id }}: {{ index $values "A" }} bad echo(es) on {{ $labels.slot }} in 15 min'
           description: 'The PLC received a value on Echo that was neither its current nor its previous Life: a second writer, a replayed message or a wrong address. It falsifies this signal only — the kit writes nothing else — but find the writer: which accounts and rules let a client publish to the Echo topic.'
 
+      - uid: plc_identity_changed-s7-300
+        title: 'S7-300: PLC identity changed — firmware, article number, designation or maker'
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: timescale-edge
+            relativeTimeRange: { from: 86400, to: 0 }
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              # One row per registered PLC (so no data = a datasource problem, never this rule's): the changes of its
+              # identity in the last 24 h, the record's first rows (old NULL: the PLC's first reading) excluded.
+              rawSql: >-
+                SELECT r.plc_id,
+                (SELECT count(*) FROM plc_identity_change c WHERE c.plc_id = r.plc_id AND c.old IS NOT NULL
+                   AND c.ts > now() - interval '24 hours')::float AS identity_changes
+                FROM plc_registry r WHERE r.plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-300')
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { params: [0], type: gt }
+        labels:
+          severity: info
+          domain: plc
+          team: infra
+          family: s7-300
+        annotations:
+          __dashboardUid__: plc-detail-s7-300
+          __panelId__: '117'
+          drilldown: 'd/plc-detail-s7-300?var-plc={{ $labels.plc_id }}&viewPanel=panel-117'
+          summary: '{{ $labels.plc_id }}: {{ index $values "A" }} change(s) of what the CPU reports about itself in 24 h'
+          description: 'The CPU reported another firmware, article number, designation or manufacturer than before, at the start of a boot: a firmware update, or the CPU was swapped. Information, not a fault: confirm it was planned. The identity changes table on PLC detail lists old → new and the boot; the cycle-time chart marks the change, next to its effect on the cycle. Clears a day after the change.'
+
   - orgId: 1
     name: plc-s7-1500
     folder: PLC alerts
@@ -796,6 +839,49 @@ groups:
           summary: '{{ $labels.plc_id }}: {{ index $values "A" }} bad echo(es) on {{ $labels.slot }} in 15 min'
           description: 'The PLC received a value on Echo that was neither its current nor its previous Life: a second writer, a replayed message or a wrong address. It falsifies this signal only — the kit writes nothing else — but find the writer: which accounts and rules let a client publish to the Echo topic.'
 
+      - uid: plc_identity_changed-s7-1500
+        title: 'S7-1500: PLC identity changed — firmware, article number, designation or maker'
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: timescale-edge
+            relativeTimeRange: { from: 86400, to: 0 }
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              # One row per registered PLC (so no data = a datasource problem, never this rule's): the changes of its
+              # identity in the last 24 h, the record's first rows (old NULL: the PLC's first reading) excluded.
+              rawSql: >-
+                SELECT r.plc_id,
+                (SELECT count(*) FROM plc_identity_change c WHERE c.plc_id = r.plc_id AND c.old IS NOT NULL
+                   AND c.ts > now() - interval '24 hours')::float AS identity_changes
+                FROM plc_registry r WHERE r.plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-1500')
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { params: [0], type: gt }
+        labels:
+          severity: info
+          domain: plc
+          team: infra
+          family: s7-1500
+        annotations:
+          __dashboardUid__: plc-detail-s7-1500
+          __panelId__: '117'
+          drilldown: 'd/plc-detail-s7-1500?var-plc={{ $labels.plc_id }}&viewPanel=panel-117'
+          summary: '{{ $labels.plc_id }}: {{ index $values "A" }} change(s) of what the CPU reports about itself in 24 h'
+          description: 'The CPU reported another firmware, article number, designation or manufacturer than before, at the start of a boot: a firmware update, or the CPU was swapped. Information, not a fault: confirm it was planned. The identity changes table on PLC detail lists old → new and the boot; the cycle-time chart marks the change, next to its effect on the cycle. Clears a day after the change.'
+
   - orgId: 1
     name: plc-s7-1200
     folder: PLC alerts
@@ -1187,3 +1273,46 @@ groups:
           drilldown: 'd/plc-detail-s7-1200?var-plc={{ $labels.plc_id }}&viewPanel=panel-311'
           summary: '{{ $labels.plc_id }}: {{ index $values "A" }} bad echo(es) on {{ $labels.slot }} in 15 min'
           description: 'The PLC received a value on Echo that was neither its current nor its previous Life: a second writer, a replayed message or a wrong address. It falsifies this signal only — the kit writes nothing else — but find the writer: which accounts and rules let a client publish to the Echo topic.'
+
+      - uid: plc_identity_changed-s7-1200
+        title: 'S7-1200: PLC identity changed — firmware, article number, designation or maker'
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: timescale-edge
+            relativeTimeRange: { from: 86400, to: 0 }
+            model:
+              refId: A
+              format: table
+              rawQuery: true
+              editorMode: code
+              # One row per registered PLC (so no data = a datasource problem, never this rule's): the changes of its
+              # identity in the last 24 h, the record's first rows (old NULL: the PLC's first reading) excluded.
+              rawSql: >-
+                SELECT r.plc_id,
+                (SELECT count(*) FROM plc_identity_change c WHERE c.plc_id = r.plc_id AND c.old IS NOT NULL
+                   AND c.ts > now() - interval '24 hours')::float AS identity_changes
+                FROM plc_registry r WHERE r.plc_id IN (SELECT fr.plc_id FROM plc_registry fr LEFT JOIN plc_model fm ON fm.model = fr.model WHERE coalesce(fr.family, fm.family) = 's7-1200')
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: { from: 0, to: 0 }
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { params: [0], type: gt }
+        labels:
+          severity: info
+          domain: plc
+          team: infra
+          family: s7-1200
+        annotations:
+          __dashboardUid__: plc-detail-s7-1200
+          __panelId__: '117'
+          drilldown: 'd/plc-detail-s7-1200?var-plc={{ $labels.plc_id }}&viewPanel=panel-117'
+          summary: '{{ $labels.plc_id }}: {{ index $values "A" }} change(s) of what the CPU reports about itself in 24 h'
+          description: 'The CPU reported another firmware, article number, designation or manufacturer than before, at the start of a boot: a firmware update, or the CPU was swapped. Information, not a fault: confirm it was planned. The identity changes table on PLC detail lists old → new and the boot; the cycle-time chart marks the change, next to its effect on the cycle. Clears a day after the change.'

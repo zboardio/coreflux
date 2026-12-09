@@ -33,13 +33,15 @@ The reader's side is the same: the three DBs have the same numbers, and every by
 | 883 | `FC_PerfStamp` | `plc/health_kit.scl` | the other FCs |
 | 884 | `FC_PerfBoot` | `plc/health_kit.scl` | `OB_PerfBoot` (OB884) |
 | 885 | `FC_PerfFault` | `plc/health_kit.scl` | **OB80, OB82, OB83, OB86**, the ones your project has |
+| 888 | `FB_PerfIdentity` and its instance DB `IDB_PerfIdentity` | `plc/health_kit.scl` | `FC_PerfDiag` |
 
-**The source file holds the work, the OBs only start it.** `plc/health_kit.scl` generates the three types, the three DBs and the six FCs. No OB is in it: `OB_PerfMon` and `OB_PerfBoot` are two one-line blocks you create in TIA, where an OB gets its kind (program cycle, startup), and each only calls the FC of the same name and number.
+**The source file holds the work, the OBs only start it.** `plc/health_kit.scl` generates the four types, the three DBs the reader reads, the six FCs, and one FB with its instance DB. No OB is in it: `OB_PerfMon` and `OB_PerfBoot` are two one-line blocks you create in TIA, where an OB gets its kind (program cycle, startup), and each only calls the FC of the same name and number.
 
-**A DB has the same number as the FC that writes it, and an OB the number of the FC it calls.** The `880` range is used because even crowded programs rarely reach it, and it is the range of the S7-1500 kit, so one reader configuration serves both families. 886 and 887 are kept free.
+**A DB has the same number as the FC that writes it, and an OB the number of the FC it calls.** The `880` range is used because even crowded programs rarely reach it, and it is the range of the S7-1500 kit, so one reader configuration serves both families. 886 and 887 are kept free; 888 is the identity read's FB and its instance DB, as on the S7-1500.
 
 - `FC_PerfMon` measures the cycle with `RUNTIME` and closes one record per second into `DB_PerfMon`, the header and the ring of cycle records. It runs the two below it. Every cycle it also stamps the CPU's clock into `DB_PerfHealth`, for `ClockSkew`.
-- `FC_PerfDiag` reads the CPU's LEDs every 2 seconds into `DB_PerfDiag`, with the cycle figures. That DB also holds one slot per error OB, the previous boot's counters, and a copy of `DB_PerfMon`'s boot facts.
+- `FC_PerfDiag` reads the CPU's LEDs every 2 seconds into `DB_PerfDiag`, with the cycle figures. That DB also holds one slot per error OB, the previous boot's counters, a copy of `DB_PerfMon`'s boot facts and the CPU's identity.
+- `FB_PerfIdentity` reads **the CPU's own identity** after every start, with `Get_IM_Data`: its I&M0 data (manufacturer, order number, firmware version, hardware revision, serial number) into `DB_PerfDiag.IM0`, so the reader shows what the CPU says and a firmware update shows by itself. **It needs nothing from you:** `FC_PerfDiag` calls it with the CPU identifier `OB_PerfMon` already passes (`"Local~Common"`). It runs through its own instance DB, `IDB_PerfIdentity`, because `Get_IM_Data` needs one; it reads once after each start and tries again every 2 seconds until a read succeeds.
 - `FC_PerfHealth` runs the health loop in `DB_PerfHealth`, one counter per reading path.
 - `FC_PerfStamp` gives the CPU's clock, UTC, as two DINTs. `FC_PerfBoot` keeps the previous boot's counters and stamps the new boot. `FC_PerfFault` counts and records one error-OB call.
 - *PLC data types* holds `typPerfRecord`, `typPerfHealthSlot`, `typPerfClock` and `typPerfFaultSlot`, which have no number.
@@ -94,13 +96,15 @@ Tried on the S7-1500 kit, set up the same way on a CPU 1511-1 PN and on a simula
 2. Right-click it, *Generate blocks from source.* The file has Windows line endings (CRLF), and must keep them: an older TIA, V15.1 for one, reads the code of a file saved with Unix line endings (LF) as STL and fails on its first statement, while the DBs still compile. If you edit the file, use an editor that keeps CRLF.
 3. Read the result in the *Info* tab. Any error: stop here, and **read the first error, at the top of the list.** The rest usually follow from it.
 
-The source names no block numbers, so nothing it generates can overwrite a block of yours. A block of the same **name** would be replaced: check *Program blocks* has none starting with `FC_Perf`, `DB_Perf`, `OB_Perf` or `typPerf` first.
+The source names no block numbers, so nothing it generates can overwrite a block of yours. A block of the same **name** would be replaced: check *Program blocks* has none starting with `FC_Perf`, `FB_Perf`, `DB_Perf`, `IDB_Perf`, `OB_Perf` or `typPerf` first.
 
-The source uses `LReal`, `DTL`, `HW_ANY`, `OB_ANY`, `RUNTIME`, `RD_SYS_T` and `LED`, all documented for the S7-1200 from firmware V4.0. An error naming one of them points to an older firmware.
+**If TIA refuses `IDB_PerfIdentity`** (the instance DB of `FB_PerfIdentity`, the one DB in the source that is written as an instance: the form TIA itself writes for one, not yet confirmed on an import), let TIA make it: *Add new block → Data block*, **Type** `FB_PerfIdentity`, name `IDB_PerfIdentity`, number *manual* **888**. Then open the source in an editor that keeps CRLF, delete the block from its `DATA_BLOCK "IDB_PerfIdentity"` line to the `END_DATA_BLOCK` below it, and generate again. Errors in `FC_PerfDiag` after such a refusal usually follow from it: `FC_PerfDiag` calls `IDB_PerfIdentity`.
+
+The source uses `LReal`, `DTL`, `HW_ANY`, `OB_ANY`, `RUNTIME`, `RD_SYS_T` and `LED`, all documented for the S7-1200 from firmware V4.0. An error naming one of them points to an older firmware. It also uses `Get_IM_Data` (the identity read), as a multi-instance in `FB_PerfIdentity`: that compiled and read the CPU's identity on the simulated S7-1200 G2 (firmware V4.1, TIA V21) as a test block; *to confirm* on a first-generation CPU and with the kit's whole source.
 
 ## 5. Confirm the blocks and set their numbers
 
-Check every FC, DB and type in *The blocks at a glance* was created. TIA gives each generated block the next free number, so set them by hand from that table: on each block, *Properties → General → Numbering → Manual.* Check the `880` range is free first.
+Check every FC, FB, DB and type in *The blocks at a glance* was created. TIA gives each generated block the next free number, so set them by hand from that table: on each block, *Properties → General → Numbering → Manual.* Check the `880` range is free first.
 
 **The DB numbers matter:** the broker addresses them by number. If you pick others, use them in the route too.
 
@@ -112,6 +116,8 @@ Then each DB's *Properties → Attributes*:
 | *Only store in load memory* | off | off | off | such a DB cannot be read at run time |
 | *Data block write-protected in the device* | off | off | off | `DB_PerfHealth` takes the echo bytes, and the CPU writes all three |
 | *Retain* (in the DB editor, for the whole block) | **on if there is room, else off** | **on** | on | the source creates all three retained (it has no `NON_RETAIN`); `DB_PerfMon`: see below |
+
+**`IDB_PerfIdentity` (DB888) is the exception, on purpose:** it is the instance DB of `FB_PerfIdentity`, so it has *Optimized block access* **on** (it takes it from its FB) and it is **not retained**. Leave it so: nobody reads it from outside, and it holds only the read in progress, which starts again at every start anyway. It takes no retentive memory.
 
 ### Retentive memory decides `DB_PerfMon`
 
@@ -139,7 +145,7 @@ With *Retain off*, values you set in `DB_PerfMon` at run time (the histogram edg
 
 Put a comment above each line saying why it is there, for whoever opens the OB later: `// Performance Monitor: the kit's cycle measurement, records, health loop and diagnostics` and `// Performance Boot Log: keeps the previous boot's counters, stamps this boot`.
 
-**The CPU's hardware identifier:** *PLC tags → Show all tags → System constants*, the constant of the CPU itself, of type `Hw_SubModule`, usually named `Local~Common`. The same number is under *Device view → the CPU → Properties → System constants*. If yours has another name, use it in the OB880 line. *To confirm:* that `LED` accepts this identifier on an S7-1200; a wrong one shows as a negative value in `DB_PerfDiag.Led` (step 9), and nothing else in the kit depends on it.
+**The CPU's hardware identifier:** *PLC tags → Show all tags → System constants*, the constant of the CPU itself, of type `Hw_SubModule`, usually named `Local~Common`. The same number is under *Device view → the CPU → Properties → System constants*. If yours has another name, use it in the OB880 line. *To confirm:* that `LED` accepts this identifier on an S7-1200; a wrong one shows as a negative value in `DB_PerfDiag.Led` (step 9). The identity read takes the same identifier: on the simulated S7-1200 G2 `Get_IM_Data` read the CPU's identity on `Local~Common`, and a wrong one shows in `DB_PerfDiag.ImStatus` (step 9).
 
 If the project already has a program-cycle OB numbered above 880, the kit then runs before that one, not last. Nothing breaks: the cycle is still measured from call to call.
 
@@ -234,6 +240,7 @@ A programming error and an I/O access error call no OB on an S7-1200: the CPU wr
    | `DB_PerfDiag` | `PrevBootDate` | 24.0 |
    | `DB_PerfDiag` | `Fault` | 60.0 |
    | `DB_PerfDiag` | `Led` | 180.0 |
+   | `DB_PerfDiag` | `ImStatus` | 196.0 |
    | `DB_PerfDiag` | `CommLoad_pct` | 208.0 |
    | `DB_PerfDiag` | `IM0` | 260.0 |
    | `DB_PerfDiag` | `Step` | 324.0 |
@@ -260,6 +267,8 @@ A watch table:
 | `DB_PerfDiag.Led[0..2]` | RUN/STOP, ERROR, MAINT: 1 off, 2 or 3 on, 4 or 5 flashing. Negative: `LED` refused the hardware identifier, step 6 |
 | `DB_PerfDiag.CycLongest_ms`, `CycShortest_ms`, `CycLast_ms` | filled after the first second |
 | `DB_PerfDiag.KeepSeq`, `KeepRestartCount` | the same as `DB_PerfMon.Seq` and `RestartCount` |
+| `DB_PerfDiag.ImStatus` | `0` within seconds of a start: the identity is read. `16#FFFF` = not read yet since this start; any other value is the `STATUS` of a failed `Get_IM_Data` (look it up in the instruction's help, F1), retried every 2 seconds: check the CPU identifier in the OB880 line, step 6 |
+| `DB_PerfDiag.IM0[0..1]` | `0` and `42` (`16#002A`, the PROFINET vendor id of Siemens); `IM0[2..21]` hold the order number as text |
 | `DB_PerfDiag.Fault[i].Count` | rising for each error OB that is being called |
 | `DB_PerfHealth.PN.Life` | 1 and still, until a reader confirms it |
 
@@ -303,4 +312,4 @@ Publish anything to `s7test/cmd/read`. `s7test/res/read` answers with `{"success
 
 ## 11. To remove the kit
 
-Delete the `FC_PerfFault` network from each error OB, then OB880, OB884, every `FC_Perf`, `DB_Perf` and `typPerf` block, and download. Undo step 2's PUT/GET if nothing else uses it.
+Delete the `FC_PerfFault` network from each error OB, then OB880, OB884, every `FC_Perf`, `FB_Perf`, `DB_Perf`, `IDB_Perf` and `typPerf` block, and download. Undo step 2's PUT/GET if nothing else uses it.

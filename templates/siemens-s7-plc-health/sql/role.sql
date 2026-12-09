@@ -18,7 +18,7 @@ ALTER ROLE uns_writer WITH PASSWORD :'writer_password';
 GRANT CONNECT ON DATABASE :"db" TO uns_writer;
 GRANT USAGE ON SCHEMA public TO uns_writer;
 GRANT INSERT ON plc_cycle, plc_arrival, plc_read, plc_boot, plc_boot_end, plc_fault, plc_diag_event, plc_diag_state, plc_health, plc_clock,
-                plc_state_change, plc_ob_call, plc_boot_end_ob TO uns_writer;
+                plc_state_change, plc_ob_call, plc_boot_end_ob, plc_identity_change TO uns_writer;
 GRANT SELECT ON plc_registry TO uns_writer;
 -- A PLC registers itself (plc_ingest kind "Register", 2026-11-19): INSERT … ON CONFLICT DO NOTHING, so INSERT only — the
 -- writer still cannot change or delete a row of either table.

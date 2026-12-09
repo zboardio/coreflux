@@ -12,11 +12,13 @@ counts every error-OB call and closes one record a second into a ring. The broke
   second, which overwrite a diagnostic buffer in half a second.
 - **A STOP is seen from outside,** while the network is fine, and told apart from a lost PLC.
 - **A health loop proves the whole path,** PLC → broker → PLC, not only that reads answer.
+- **The PLC says who it is.** After every start the CPU reads its own identity, so the firmware shown is the one it runs,
+  and a firmware update leaves a record of when it happened.
 - **The program stays as it is.** The kit adds its own calls and blocks, never a change to the program's code.
 
 **Needs:** Coreflux **2.22 or newer**. One PLC per family fits the **Community** licence. TimescaleDB and Grafana are
 optional; a compose stack with both, and two mock PLCs, is included. Verified on a fresh Coreflux 2.22.0 broker against
-mock PLCs and a real TimescaleDB ([`VERIFICATION.md`](VERIFICATION.md): 57 cells, 63 checks, no runtime error).
+mock PLCs and a real TimescaleDB ([`VERIFICATION.md`](VERIFICATION.md): 57 cells, 67 checks, no runtime error).
 
 ## Families
 
@@ -62,7 +64,7 @@ route. *How to verify* at the end of each notebook lists what to expect.
 | Cycle time: min, max, average per second, histogram | `OB1_PREV_CYCLE` | `RUNTIME`, in the kit's own cycle OB | `RUNTIME`, in the kit's own cycle OB |
 | Communication load | – | – (no `RT_INFO`) | `RT_INFO` |
 | Error OBs, counted with the last start information | OB80, OB82, OB86 | OB80, OB82, OB83, OB86 | OB80, OB82, OB83, OB86, OB121, OB122; S7-1500 or classic start information |
-| Identity | SZL `0111`, `011C` | from the reader's configuration | from the reader's configuration |
+| Identity, read after every start | SZL `0111`, `011C` (`RDSYSST`) | I&M0 (`Get_IM_Data`) | I&M0 (`Get_IM_Data`) |
 | LEDs | SZL `0074` | `LED` | `LED` |
 | Diagnostic buffer | the newest 10 entries, SZL `00A0` | – (not readable from the program) | – (not readable from the program) |
 | Boot stamp and the previous boot's counters | OB100 | the kit's own startup OB | the kit's own startup OB |
@@ -85,8 +87,11 @@ Web API starts at V2.8 (the diagnostic buffer from V3.1), so it cannot see the m
 - **The newest fault in words:** `LastFault` on an S7-1200 or S7-1500, for example `OB122, fault id 0x42 I/O access
   error, reading, FC 72 … 420 calls since the boot`; `LastDiagEvent` on an S7-300, the newest buffer entry with
   Siemens' text.
+- **The PLC's identity** in a retained `_nameplate` per PLC, as the CPU reports it:
+  `{"schemaVersion":1,"deviceTag":"PLC02","deviceSimulated":false,"manufacturerName":"Siemens","manufacturerProductDesignation":"CPU 1511-1 PN","manufacturerProductFamily":"SIMATIC S7-1500","manufacturerProductArticleNumber":"6ES7 511-1AK02-0AB0","deviceFirmwareVersion":"V2.6.0","timestamp":"…"}`.
 - **In TimescaleDB:** every one-second record once, every read with its duration, every verdict change, every error-OB
-  call and buffer entry with its text, and `plc_latest`, the fleet in one row per PLC.
+  call and buffer entry with its text, `plc_latest`, the fleet in one row per PLC, and `plc_identity` with
+  `plc_identity_change`, each PLC's identity and every change of it.
 - **In Grafana:** the fleet, worst first, and one detail page per family.
 
 ```mermaid
@@ -126,6 +131,13 @@ flowchart LR
 - **STOP from outside.** In STOP the DBs stay readable and frozen. `Seq` standing still while the route answers is
   `CpuScanning` false, with the path `online`. Values the program writes are then the last ones of RUN and are not shown as current: `Leds` then gives RUN and STOP,
   derived from the frozen counter, and `unknown` for every other LED (status `Uncertain`).
+- **The PLC's identity, from the PLC.** After every start the kit reads the CPU's identity into `DB_PerfDiag`: the
+  S7-300 three system-status-list records (order number, firmware, module type name), the S7-1200 and S7-1500 their I&M0
+  data with `Get_IM_Data` (maker, order number, firmware). Every read of `DB_PerfDiag` brings it along once the kit has
+  finished; the UNS action keeps it, and the liveness action publishes it in `_nameplate` and `_asset` once a minute. After
+  a broker start nothing is published until it has been read again, so a document of `null`s never replaces the real one.
+  A firmware update always restarts the CPU, so `plc_identity_change` gets one row, kept forever, filed under the start
+  of the CPU it was first seen in, and `plc_identity.firmware_since` says since when the current firmware runs.
 - **A PLC registers itself.** Its entry in the decoder's `PLCS` is the one place a PLC is described. Once a minute it is
   published and stored in `plc_registry` (never overwritten), so a new PLC of a known family appears in the fleet
   without a database or Grafana change.
@@ -181,7 +193,8 @@ Python script count as actions):
 | `siemens/site01/<PLC>/<path>/PerfMon/Seq` | the record counter, every 5 s | the S7 route |
 | `siemens/site01/<PLC>/<path>/PerfHealth/Life` · `Echo` · `Echo/set` | one byte each way | the S7 route · the echo action |
 | `acme/site01/Automation/<PLC>/<path>/<Leaf>` | retained envelope | the UNS, scan and liveness actions |
-| `acme/site01/Automation/<PLC>/<path>/_asset` | retained: model, order number, route, endpoint, every leaf with its units and cadence | the liveness action |
+| `acme/site01/Automation/<PLC>/<path>/_asset` | retained: the PLC's identity with `_nameplate`'s keys, route, endpoint, every leaf with its units and cadence | the liveness action |
+| `acme/site01/Automation/<PLC>/_nameplate` | retained, one per PLC: `schemaVersion` 1, `deviceTag`, `deviceSimulated`, `manufacturerName`, `manufacturerProductDesignation`, `manufacturerProductFamily`, `manufacturerProductArticleNumber`, `deviceFirmwareVersion`, `timestamp`; no serial number and nothing that locates the PLC, so a bridge to a public broker may carry it | the liveness action, once the CPU has reported its identity |
 | `siemens/site01/_sim/<PLC>/mode` | `STOP` or `RUN`, retained | you, with the simulator |
 
 | Leaf | Units | S7-300 | S7-1200 | S7-1500 | What |
@@ -200,6 +213,22 @@ Python script count as actions):
 | `CpuScanning` | | yes | yes | yes | false once `Seq` has not moved for 10 s |
 | `Health` | | yes | yes | yes | the health loop: `ok`, `stalled`, `corrupt` (held 300 s), `unknown` while not scanning |
 | `DeviceStatus` | | yes | yes | yes | `online` up to 20 s since the last good read or heartbeat, `stale` up to 90 s, `offline` |
+
+**Where each `_nameplate` value comes from.** *Live*: the CPU reports it after every start. *Derived*: looked up from a
+live value in the decoder's `ORDER_TABLE`. *Configured*: written in the decoder's `PLCS`. A value the CPU has not
+reported is `null`, never a configured stand-in.
+
+| Key | S7-300 | S7-1500 | S7-1200 |
+|---|---|---|---|
+| `manufacturerName` | derived from the order number (a CPU 315 refuses SZL `0x011C` index 9) | live: I&M0 manufacturer id (42 = Siemens) | live: I&M0 manufacturer id |
+| `manufacturerProductDesignation` | live: SZL `0x011C` index 7, the module type name | derived from the order number (I&M0 has no name field) | derived from the order number |
+| `manufacturerProductFamily` | configured | configured | configured |
+| `manufacturerProductArticleNumber` | live: SZL `0x0111` index 1 | live: I&M0 order id | live: I&M0 order id |
+| `deviceFirmwareVersion` | live: SZL `0x0111` index 7 | live: I&M0 software revision | live: I&M0 software revision |
+| `deviceSimulated` | configured | configured | configured |
+
+The station name an S7-300 can report is not read: it is a text each user types in TIA, so it identifies nothing. The
+serial number stays in the historian (`plc_diag_state`) and never reaches the UNS.
 
 **The envelope:** `value` (its JSON type matches `datatype`), `timestamp` (ISO-8601 UTC: the PLC's stamp for what the PLC
 records, the broker's time for what the broker derives), `datatype` (`number` · `boolean` · `string`), `status`
@@ -293,6 +322,8 @@ environment (`TIMESCALE_HOST`, `TIMESCALE_DB`, `GRAFANA_READER_USER`, `GRAFANA_R
 - **Your addresses and ids:** the route's `IP`, `RACK`/`SLOT`, the DB numbers if you chose others in TIA; in the
   decoder's `PLCS` the `plc_id`, model, order number and endpoint. Keep the decoder cell equal in both notebooks if you
   run both.
+- **Your CPU model:** add its order number to the decoder's `ORDER_TABLE` with its maker and designation (as TIA's
+  hardware catalogue writes it); until then the `_nameplate`'s derived value is `null`.
 - **Your UNS root:** replace `acme/site01` everywhere, and `siemens/site01` for the raw plane.
 - **More PLCs:** per PLC one route per path, the six actions with the PLC key changed in their topics and their trailing
   `"PLC0n"`, and one entry in `PLCS`. The decoder, the store route and the Rule are shared.
@@ -336,6 +367,11 @@ environment (`TIMESCALE_HOST`, `TIMESCALE_DB`, `GRAFANA_READER_USER`, `GRAFANA_R
 
 Not yet exercised on a CPU: the records of OB80, OB82 and OB121, and the module states.
 
+**The identity read** is verified against the mock PLCs, a firmware update included. On the CPUs its instructions were
+proven as test blocks: `Get_IM_Data` (as a multi-instance in an FB) on the CPU 1511-1 PN in TIA V15.1 and on the simulated
+1516-3 PN/DP and 1214C G2 in TIA V21; the module type name, SZL `0x011C` index 7, on the CPU 315-2 PN/DP. The kit with
+these reads waits for its first download into those CPUs.
+
 **S7-1500: CPU 1516-3 PN/DP, firmware V4.1**, in S7-PLCSIM Advanced V8.0 Upd1: read whole, a power cycle and STOP/RUN
 seen, no record lost.
 
@@ -370,6 +406,7 @@ these in front of you, a few minutes of your time closes a gap for everyone who 
 | OB80, OB82 and OB121 on a real S7-1500 | the `LastFault` text and the `plc_ob_call_text` row of one real call, with what caused it |
 | Module states on an S7-1500 | a read with a module missing or faulty in a remote station |
 | A first-generation S7-1200 | does `health_kit.scl` generate and run, on which firmware |
+| The identity on your CPU | the `_nameplate` it publishes, and your CPU's order number with its designation for `ORDER_TABLE` |
 | An S7-400 | the S7-300 kit follows its rules, and nobody has run it there |
 | An S7-1500 on firmware newer than V2.6, or a software controller | the first read described in the guide, and whether `LED` and `RT_INFO` answer |
 | TIA Portal versions other than V15.1 and V21 | does the external source generate without errors |
@@ -390,8 +427,8 @@ The kit stays useful because every family keeps the same shape. A contribution f
 2. **The program stays as it is.** On an S7-1200 or S7-1500 the kit brings its own program-cycle and startup OBs
    (`OB880`, `OB884`); on an S7-300, which has one of each, it is one call in OB1 and one in OB100. Each error OB the
    project has gets one call at its end. The kit never changes an OB's reaction and writes only its own DBs.
-3. **Names and numbers are the kit's own.** Blocks start with `FC_Perf`, `DB_Perf`, `OB_Perf`, `typPerf`; numbers stay in
-   the `880` range. A DB has the number of the FC that writes it.
+3. **Names and numbers are the kit's own.** Blocks start with `FC_Perf`, `FB_Perf`, `DB_Perf`, `IDB_Perf`, `OB_Perf`,
+   `typPerf`; numbers stay in the `880` range. A DB has the number of the FC that writes it, an instance DB that of its FB.
 4. **No licence, no special firmware.** Only PUT/GET and standard instructions available on the oldest firmware a guide
    names. An instruction that needs newer firmware says so in the guide.
 5. **One record a second, stamped in UTC, in a ring of 120.** The DBs are retained (no `NON_RETAIN` in a source).

@@ -19,7 +19,7 @@ psql -v ON_ERROR_STOP=1 -d plc -v db=plc -v writer_password="$UNS_WRITER_PASSWOR
 
 | File | What |
 |---|---|
-| `schema.sql` | the tables, `plc_ingest()` (one decoded read in, every fact once, the evidence per path), the PLC registry, retention and the 5-minute and 1-hour roll-ups |
+| `schema.sql` | the tables, `plc_ingest()` (one decoded read in, every fact once, the evidence per path), the PLC registry, the PLC's identity (`plc_identity_change`, one row per change of what the CPU reports about itself, kept forever, and the view `plc_identity` with `firmware_since`), retention and the 5-minute and 1-hour roll-ups |
 | `plc_fleet.sql` | the PLC models, the derived states as functions (one definition for the tiles, the fleet table and the alert rules), `plc_latest` (one row per PLC) |
 | `s7_1500_ob_fault.sql` | Siemens' meaning of each error-OB code, both forms of start information, and the view `plc_ob_call_text` |
 | `s7_event_text.sql` | Siemens' text of each S7-300/400 diagnostic-buffer event ID, and the view `plc_diag_event_text` |

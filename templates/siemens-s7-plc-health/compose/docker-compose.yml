@@ -12,7 +12,9 @@
 #          TIMESCALE_DB=<TIMESCALE_DB>, TIMESCALE_USER=uns_writer, and the SECRET TIMESCALE_PASSWORD=<UNS_WRITER_PASSWORD>.
 # Mock PLCs: point the routes at `mock-plc-s7-300` (PLC01) and `mock-plc-s7-1500` (PLC02) instead of the example
 #          addresses. `docker compose exec mock-plc-s7-300 touch /tmp/kit-stop` puts one into STOP, `rm /tmp/kit-stop`
-#          back to RUN.
+#          back to RUN. A firmware update: `docker compose exec mock-plc-s7-1500 sh -c 'echo V2.6.1 > /tmp/kit-firmware;
+#          touch /tmp/kit-powercycle'`, then `docker compose pause mock-plc-s7-1500`, and `unpause` after 5 s: the mock
+#          starts again on V2.6.1, reads its identity, and the historian records the change (plc_identity_change).
 #
 # Every port is published on 127.0.0.1 only. A real site puts the broker on the OT network: S7 has no authentication.
 

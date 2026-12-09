@@ -23,10 +23,12 @@ The addresses below are examples: use your own.
 **A DB has the same number as the FC that writes it.** The `880` range is used because even crowded programs rarely reach it.
 
 - `FC_PerfMon` measures the cycle and closes one record per second into `DB_PerfMon`, the header and ring of cycle records. It runs the two below it. Every cycle it also stamps the CPU's clock into `DB_PerfHealth`, for `ClockSkew`.
-- `FC_PerfDiag` reads the CPU's diagnostics, one request at a time, into `DB_PerfDiag`, along with the last fault and the previous boot.
+- `FC_PerfDiag` reads the CPU's diagnostics, one request at a time, into `DB_PerfDiag`, along with the last fault and the previous boot. **After every start it first reads the CPU's identity**, as the CPU reports it: order number, firmware version, serial number and module type name (`CPU 315-2 PN/DP`). `FC_PerfBoot` clears the order number, firmware and type at each start, so a reading after a firmware update never shows the old values. It needs nothing from you.
 - `FC_PerfHealth` runs each path's health loop in `DB_PerfHealth`, one counter per path.
 - `FC_PerfStamp` gives the clock as two DINTs. `FC_PerfBoot` keeps the previous boot's counters and stamps the new boot. `FC_PerfFault` counts and records a fault.
 - *PLC data types* holds `typPerfRecord`, `typPerfHealthSlot` and `typPerfClock`, which have no number.
+
+**The station name is not read.** The station's name in TIA (the device view's station name, downloaded with the hardware configuration) is a text each user sets per PLC, anything they like; the CPU only repeats it, so it says nothing about the CPU. Where your own HMI or reader shows it, it shows your project's text, not the hardware. The kit reads the module type name in its place (`DB_PerfDiag.IdType`).
 
 ## 1. Start from the right project
 
@@ -134,6 +136,7 @@ Check these in each DB's *Properties → Attributes*:
    | `DB_PerfDiag` | `PrevBootDate` | 24.0 |
    | `DB_PerfDiag` | `Ret` | 48.0 |
    | `DB_PerfDiag` | `IdOrder` | 72.0 |
+   | `DB_PerfDiag` | `IdType` | 162.0 |
    | `DB_PerfDiag` | `DiagBuffer` | 444.0 |
    | `DB_PerfDiag` | `Step` | 644.0 |
    | `DB_PerfHealth` | `MPI.Life` | 8.0 |
@@ -163,6 +166,7 @@ A watch table:
 | `DB_PerfMon.Ring[0].CycMax_ms`, `Cycles` | filled |
 | `DB_PerfDiag.Step` | 0 to 3 once, then 4 to 8 repeating, one step every 2 seconds |
 | `DB_PerfDiag.Ret[0..7]`, `RetDiagBuffer` | 0, or a code telling which SZL this CPU refuses |
+| `DB_PerfDiag.IdOrder`, `IdFirmware`, `IdType` | filled within 10 seconds of a start: the order number, the firmware (`V` and three numbers) and the module type name as text. All zero after the start until then. `IdType` still zero with `Ret[3]` not 0: this CPU does not give its type name to its own program |
 | `DB_PerfHealth.MPI.Life`, `PN.Life` | 1 and still, until a reader confirms them |
 
 Compare the cycle times with step 2.

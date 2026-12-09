@@ -1,6 +1,34 @@
 {
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "timescale-edge"
+        },
+        "enable": true,
+        "filter": {
+          "exclude": false,
+          "ids": [
+            410
+          ]
+        },
+        "hide": false,
+        "iconColor": "purple",
+        "name": "Identity changes",
+        "target": {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale-edge"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.ts AS \"time\", 'Identity change at the start of ' || coalesce(to_char(c.boot AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') || ' UTC (PLC clock)', 'a boot') || ': ' || string_agg(CASE c.field WHEN 'manufacturerName' THEN 'manufacturer' WHEN 'manufacturerProductDesignation' THEN 'designation' WHEN 'manufacturerProductArticleNumber' THEN 'article number' WHEN 'deviceFirmwareVersion' THEN 'firmware' ELSE c.field END || ' ' || c.old || ' → ' || c.new, ', ' ORDER BY c.field) AS \"text\", 'identity' AS \"tags\" FROM plc_identity_change c WHERE c.plc_id = '$plc' AND c.old IS NOT NULL AND $__timeFilter(c.ts) GROUP BY c.ts, c.boot ORDER BY 1",
+          "refId": "Anno"
+        }
+      }
+    ]
   },
   "description": "One S7-1500 of the historian, chosen by $plc (only this family's PLCs; the fleet's table drills down to the page of each PLC's family): first its state — identity, CPU state, cycle, its paths, health loop, alerts — then what an S7-1500 has: the error OBs with Siemens' meaning, the LEDs, RT_INFO and the communication load (DB_PerfDiag layout 2), and the boots; then the health loop, the cycle and the reads. Path-shaped panels follow the PLC's own paths (plc_registry.paths, $path). Trend panels switch to the 5 min / 1 h roll-ups on long ranges (raw 180 days, 5 min 2 years, 1 h forever). Data: the PLC historian (TimescaleDB). One definition rendered once per family. Alerts: this family's rules of rules-plc.yml, shown in the first section; as provisioned, nothing is sent.\n\nGENERATED from the template maintainers' dashboard definitions (one for every PLC family) — do not edit it in this repository, a change is regenerated over; in your own copy, adapt it freely.",
   "editable": false,
@@ -610,7 +638,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "What this PLC is: vendor (the OEM), model, family, area, the paths it is read over, order number, firmware and watchdog (its maximum cycle time), from plc_registry and plc_model. The kit reads no identity on this family yet (an S7-1500 on FW V2.6 has no Get_IM_Data; I&M0 is reserved in DB_PerfDiag): these are the registry's.",
+      "description": "What this PLC is, as the CPU itself reports it after every start: manufacturer, designation, family (its maker's words), article number and firmware — on this family from I&M0 read by Get_IM_Data (the manufacturer's PI vendor id, the article number, the software revision = the firmware); the designation from the article number (I&M0 has no name field). (not reported) = the CPU has not said it since the historian began (not read yet, or refused). firmware since = the start (by the CPU's clock) in which the CPU first reported this firmware: a firmware update always restarts the CPU. simulated = a simulator such as PLCSIM Advanced, real = a CPU (a virtual PLC that runs a real control program is real). Then the configured facts: area, the paths it is read over and the watchdog (its maximum cycle time: plc_registry, else its model's preset). Every change: Identity changes, below.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -635,6 +663,106 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "manufacturer"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "designation"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "family"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "article number"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "firmware"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "area"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "firmware since"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "simulated"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "watchdog"
             },
             "properties": [
@@ -654,6 +782,10 @@
               "options": "paths"
             },
             "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              },
               {
                 "id": "custom.width",
                 "value": 110
@@ -683,7 +815,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(m.vendor, '(unknown)') AS \"vendor\", r.model AS \"model\", coalesce(r.family, m.family) AS \"family\", r.area AS \"area\", array_to_string(r.paths, ' + ') AS \"paths\", r.order_no AS \"order number\", plc_firmware_of(r.plc_id) AS \"firmware\", plc_watchdog_ms('$plc') AS \"watchdog\" FROM plc_registry r LEFT JOIN plc_model m ON m.model = r.model WHERE r.plc_id = '$plc'",
+          "rawSql": "SELECT coalesce(i.manufacturer, '(not reported)') AS \"manufacturer\", coalesce(i.designation, '(not reported)') AS \"designation\", i.family AS \"family\", coalesce(i.article_number, '(not reported)') AS \"article number\", coalesce(i.firmware, '(not reported)') AS \"firmware\", i.firmware_since AS \"firmware since\", CASE WHEN i.simulated THEN 'simulated' ELSE 'real' END AS \"simulated\", r.area AS \"area\", array_to_string(r.paths, ' + ') AS \"paths\", plc_watchdog_ms('$plc') AS \"watchdog\" FROM plc_registry r JOIN plc_identity i USING (plc_id) WHERE r.plc_id = '$plc'",
           "refId": "A"
         }
       ],
@@ -1251,12 +1383,122 @@
       "type": "table"
     },
     {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescale-edge"
+      },
+      "description": "Every change of what the CPU reports about itself (manufacturer, designation, article number, firmware), newest first, whatever the time range; kept forever. when = the broker's time of the first read that showed it; boot = the CPU's start it was read in (its own clock): a firmware update restarts the CPU, so the row says 'first seen running this firmware at the start of that boot'. (first reading) = the record of this PLC starts there, no change. A change marks the cycle-time chart (Cycle) and raises the information alert plc_identity_changed for a day.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "when"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "boot (PLC clock)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "field"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "old → new"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      },
+      "id": 117,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescale-edge"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.ts AS \"when\", c.boot AS \"boot (PLC clock)\", CASE c.field WHEN 'manufacturerName' THEN 'manufacturer' WHEN 'manufacturerProductDesignation' THEN 'designation' WHEN 'manufacturerProductArticleNumber' THEN 'article number' WHEN 'deviceFirmwareVersion' THEN 'firmware' ELSE c.field END AS \"field\", coalesce(c.old, '(first reading)') || ' → ' || c.new AS \"old → new\" FROM plc_identity_change c WHERE c.plc_id = '$plc' ORDER BY c.ts DESC, c.field LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "title": "Identity changes",
+      "transformations": [],
+      "type": "table"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 21
+        "y": 29
       },
       "id": 600,
       "panels": [],
@@ -1500,7 +1742,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 22
+        "y": 30
       },
       "id": 601,
       "options": {
@@ -1583,7 +1825,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 22
+        "y": 30
       },
       "id": 602,
       "options": {
@@ -1658,7 +1900,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 22
+        "y": 30
       },
       "id": 603,
       "options": {
@@ -1724,7 +1966,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 22
+        "y": 30
       },
       "id": 604,
       "options": {
@@ -1866,7 +2108,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 26
+        "y": 34
       },
       "id": 610,
       "options": {
@@ -1920,7 +2162,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 34
+        "y": 42
       },
       "id": 611,
       "options": {
@@ -1963,7 +2205,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "The newest layout-2 read per path. `led` = RUN/STOP, ERROR, MAINT (LED's RET_VAL, LEDs above); `RT_INFO ret` = RT_INFO's RET_VAL for modes 11, 23, 24, 25 (0 = answered; 16#8452 = an INFO type this firmware lacks); comm load and the cycle figures from RT_INFO; `modules ret` and the IM status are reserved by the kit (zero until it reads them).",
+      "description": "The newest layout-2 read per path. `led` = RUN/STOP, ERROR, MAINT (LED's RET_VAL, LEDs above); `RT_INFO ret` = RT_INFO's RET_VAL for modes 11, 23, 24, 25 (0 = answered; 16#8452 = an INFO type this firmware lacks); comm load and the cycle figures from RT_INFO; `modules ret` is reserved by the kit (zero until it reads them); IM status = Get_IM_Data's STATUS for the identity (16#FFFF = not read since this start, 0 = read; anything else = the error of the last attempt, retried).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2075,7 +2317,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 42
+        "y": 50
       },
       "id": 612,
       "options": {
@@ -2106,7 +2348,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 50
+        "y": 58
       },
       "id": 200,
       "panels": [],
@@ -2350,7 +2592,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 51
+        "y": 59
       },
       "id": 230,
       "options": {
@@ -2381,7 +2623,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 59
+        "y": 67
       },
       "id": 300,
       "panels": [],
@@ -2433,7 +2675,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 60
+        "y": 68
       },
       "id": 310,
       "options": {
@@ -2500,7 +2742,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 68
+        "y": 76
       },
       "id": 311,
       "options": {
@@ -2566,7 +2808,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 76
+        "y": 84
       },
       "id": 313,
       "options": {
@@ -2667,7 +2909,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 84
+        "y": 92
       },
       "id": 320,
       "options": {
@@ -2698,7 +2940,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 92
+        "y": 100
       },
       "id": 400,
       "panels": [],
@@ -2710,7 +2952,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "From DB_PerfMon's ring: the CPU measures every OB1 cycle (1 ms resolution on an S7-300) and closes a record per window. Dashed line = 80 % of this PLC's watchdog (query B, drawn as a threshold, not a series). The watchdog is this PLC's maximum cycle time: plc_registry.watchdog_ms, else its model's preset (plc_model; 150 ms on the S7-300 and S7-1500), plc_watchdog_ms(). Alert plc_cycle_max_high. Range-aware: raw records below a 5 min interval, plc_cycle_5m below 1 h, plc_cycle_1h beyond (raw kept 180 days, 5 min 2 years, 1 h forever).",
+      "description": "From DB_PerfMon's ring: the CPU measures every OB1 cycle (1 ms resolution on an S7-300) and closes a record per window. Dashed line = 80 % of this PLC's watchdog (query B, drawn as a threshold, not a series). The watchdog is this PLC's maximum cycle time: plc_registry.watchdog_ms, else its model's preset (plc_model; 150 ms on the S7-300 and S7-1500), plc_watchdog_ms(). A purple marker = a change of the CPU's identity (a firmware update, a CPU swapped: Identity changes), at the first read that showed it. Alert plc_cycle_max_high. Range-aware: raw records below a 5 min interval, plc_cycle_5m below 1 h, plc_cycle_1h beyond (raw kept 180 days, 5 min 2 years, 1 h forever).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2746,7 +2988,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 93
+        "y": 101
       },
       "id": 410,
       "options": {
@@ -2838,7 +3080,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 101
+        "y": 109
       },
       "id": 411,
       "options": {
@@ -2898,7 +3140,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 101
+        "y": 109
       },
       "id": 412,
       "options": {
@@ -2954,7 +3196,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 109
+        "y": 117
       },
       "id": 420,
       "options": {
@@ -3021,7 +3263,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 109
+        "y": 117
       },
       "id": 421,
       "options": {
@@ -3088,7 +3330,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 117
+        "y": 125
       },
       "id": 430,
       "options": {
@@ -3132,7 +3374,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 125
+        "y": 133
       },
       "id": 500,
       "panels": [],
@@ -3168,7 +3410,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 126
+        "y": 134
       },
       "id": 510,
       "options": {
@@ -3235,7 +3477,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 134
+        "y": 142
       },
       "id": 511,
       "options": {
@@ -3302,7 +3544,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 142
+        "y": 150
       },
       "id": 512,
       "options": {
@@ -3369,7 +3611,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 150
+        "y": 158
       },
       "id": 513,
       "options": {
@@ -3492,7 +3734,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 158
+        "y": 166
       },
       "id": 520,
       "options": {
@@ -3580,7 +3822,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 158
+        "y": 166
       },
       "id": 521,
       "options": {
