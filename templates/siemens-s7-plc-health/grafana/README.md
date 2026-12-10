@@ -1,6 +1,6 @@
 # Grafana: PLC fleet and PLC detail
 
-A Grafana provisioning tree for the PLC historian of this template: one datasource, three dashboards and the alert
+A Grafana provisioning tree for the PLC historian of this template: one datasource, four dashboards and the alert
 rules. Mount it into a stock Grafana next to the template's database and the PLCs the broker stores appear: the fleet
 first, then one page per PLC.
 
@@ -11,8 +11,9 @@ provisioning/
   dashboards/json/PLC/
     plc-fleet.json                  PLC fleet — the home page
     plc-detail-s7-300.json          PLC detail — S7-300
+    plc-detail-s7-1200.json         PLC detail — S7-1200
     plc-detail-s7-1500.json         PLC detail — S7-1500
-  alerting/rules-plc.yml            nine rules, once per PLC family
+  alerting/rules-plc.yml            ten rules, once per PLC family
   alerting/contactpoints.yml        one contact point that never delivers
   alerting/policies.yml             everything muted (alerts are shown, not sent)
   alerting/mute-timings.yml
@@ -29,10 +30,11 @@ dashboards from the UI (the provider refuses it). In your own copy, adapt them f
   whose health loop or cycle is in trouble, the state of each PLC over time, the inventory by family, model, firmware
   and area, every PLC's cycle against its own watchdog, and a feed of state changes and faults. Filters: area, family,
   model. Click a PLC to open its detail page.
-- **PLC detail — S7-300** and **PLC detail — S7-1500**: one page per family, each with only what that family has. The
-  PLC's state first (CPU state, path status, scanning, health loop, last boot, identity, cycle tiles, its alerts),
-  then the family's diagnostics (S7-300: the diagnostic buffer with Siemens' texts, mode changes, faults recorded
-  before STOP, SZL answers; S7-1500: the error OBs with Siemens' meaning, LEDs, RT_INFO, communication load), the
+- **PLC detail — S7-300**, **PLC detail — S7-1200** and **PLC detail — S7-1500**: one page per family, each with only
+  what that family has. The PLC's state first (CPU state, path status, scanning, health loop, last boot, identity, cycle
+  tiles, its alerts), then the family's diagnostics (S7-300: the diagnostic buffer with Siemens' texts, mode changes,
+  faults recorded before STOP, SZL answers; S7-1200: its four error OBs with Siemens' meaning, LEDs, the kit's own cycle
+  figures; S7-1500: the error OBs with Siemens' meaning, LEDs, RT_INFO, communication load), the
   boots, the health loop, the cycle (trend, histograms) and the reads per path. `$plc` lists the family's PLCs only;
   every path-shaped panel follows the PLC's own registered paths.
 
@@ -43,13 +45,13 @@ Trend panels switch to the 5 min and 1 h roll-ups on long ranges by themselves. 
 and does not run in STOP: the cycle figures, the LEDs, RT_INFO, the communication load and the health loop's
 counters keep their last values of RUN. The pages say so where it matters, and do not take those values at face
 value: the CPU state, path status and scanning tiles come from the broker's verdicts (a frozen sequence counter on a
-path that still answers = STOP), the health loop shows NOT JUDGED, and the S7-1500 LED tile shows `STOP (derived)`
+path that still answers = STOP), the health loop shows NOT JUDGED, and the S7-1200 and S7-1500 LED tiles show `STOP (derived)`
 and `NOT READ` instead of the LEDs frozen in RUN.
 
 ## Alerts
 
-`rules-plc.yml` holds nine rules (not scanning, path down, unreachable, cycle near the watchdog, fault, records lost,
-clock skew, health loop stalled, health loop corrupt), each once per family: uid `<rule>-<family>`, label `family`,
+`rules-plc.yml` holds ten rules (not scanning, path down, unreachable, cycle near the watchdog, fault, records lost,
+clock skew, health loop stalled, health loop corrupt, identity changed), each once per family: uid `<rule>-<family>`, label `family`,
 and a link to the panel on that family's page that explains it. Their state shows in the alert lists on the fleet
 page and on each detail page, and under Alerting in Grafana.
 

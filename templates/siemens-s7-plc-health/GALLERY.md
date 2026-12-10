@@ -35,7 +35,7 @@ It is the pattern we run on a real CPU 315-2 PN/DP, read over PN and MPI at once
 - **Error OBs counted, not sampled:** OB80, OB82 and OB86 on an S7-300; OB80, OB82, OB83 and OB86 on an S7-1200; OB80, OB82, OB83, OB86, OB121 and OB122 on an S7-1500, each with its newest start information in Siemens' words, in both the S7-1500 and the classic S7-300/400 form.
 - **The diagnostic buffer with Siemens' texts** on an S7-300: the newest ten entries, and for a restart the cause of the STOP before it.
 - **The CPU's LEDs, by name:** SF, RUN, STOP, FRCE, BF1 and BF2 on a CPU 315-2 PN/DP (each S7-300 reports its own set); RUN, STOP, ERROR and MAINT on an S7-1200 or S7-1500 (their two-colour RUN/STOP LED is given as RUN and STOP, so nobody has to ask which it is), one text leaf per PLC with colour and flashing. In STOP it shows only what can be known from outside.
-- **The PLC says who it is:** after every start the CPU reads its own identity, and the broker publishes it as a retained `_nameplate`: the maker, the model, the family, the order number and the firmware, with null for what the CPU does not report, never a configured stand-in. A firmware update always restarts the CPU, so it shows by itself, and the historian keeps one row per change with the start it was first seen in.
+- **The PLC says who it is:** after every start the CPU reads its own identity, and the broker publishes it as a retained `_nameplate`: the maker, the model, the order number and the firmware as the CPU reports them or as its order number gives them, null for what it does not report and never a configured stand-in; the family and whether the CPU is a simulator are configured. A firmware update always restarts the CPU, so it shows by itself, and the historian keeps one row per change with the start it was first seen in.
 - **A live fleet panel in the Hub:** every PLC and path in one table, worst first, with the CPU state, the LEDs, the health loop and the newest fault, built from the UNS and not from the database. A new PLC appears in it by publishing.
 - **A health loop per path:** the PLC's `Life` byte comes back as `Echo`; the PLC moves on only when it sees its value return, so a dead action, a refused write or a second writer shows even while the reads look healthy.
 - **STOP seen from outside:** the DBs stay readable in STOP, so a frozen record counter with the path still online means the CPU is not scanning.
@@ -86,7 +86,7 @@ every cell of the three notebooks deployed on fresh brokers, 57 cells, 67 checks
 
 - Coreflux broker **2.22 or newer**: the actions publish retained leaves with `PUBLISH … RETAIN` and read JSON from a Python return value, which 2.14 cannot.
 - **Licence:** each notebook fits the Community tier alone, and so do both family notebooks together. Measured on 2.22.0 Community: either family notebook alone uses 2 connectors of 3 and 13 actions of 24; both together 3 connectors and 23 actions; the S7-300 with its second path 3 connectors and 17 actions alone; a family notebook without its route plus the simulator 1 connector and 13 actions. A second PLC of either family is one more connector, beyond Community.
-- **The kit's blocks in the CPU:** DB880 `DB_PerfMon`, DB881 `DB_PerfDiag` and DB882 `DB_PerfHealth`, and on an S7-1500 or S7-1200 the identity read, FB888 `FB_PerfIdentity` with its instance DB888, from the template's TIA external source for the family, `health_kit.scl`, with its guide; both are in the template's GitHub folder. On an S7-1500: PUT/GET allowed, which is hardware configuration, and optimized block access off on the three DBs.
+- **The kit's blocks in the CPU:** DB880 `DB_PerfMon`, DB881 `DB_PerfDiag` and DB882 `DB_PerfHealth`, and on an S7-1500 or S7-1200 the identity read, FB888 `FB_PerfIdentity` with its instance DB888, from the template's TIA external source for the family, `health_kit.scl`, with its guide; both are in the template's GitHub folder. On an S7-1500 or S7-1200: PUT/GET allowed, which is hardware configuration, and optimized block access off on the three DBs. In TIA V19 or newer with S7-1500 firmware V3.1 or newer (S7-1200: V4.7 or newer, and the G2), also access control disabled, or the user Anonymous given a role with an access-level runtime right: a new project starts at No access, which refuses PUT/GET.
 - **A TimescaleDB** 2.11 or newer on PostgreSQL 16 or newer, with the template's SQL applied, from its GitHub folder: the schema, the fleet functions, Siemens' texts and two roles, `uns_writer` for the store route, which can only insert, and `grafana_reader`, which can only read. Without it the UNS still works and the store route logs that it cannot connect.
 - **Environment and secret on the broker**, entered in the Hub under System Config, ENV and Secrets: `TIMESCALE_HOST`, `TIMESCALE_DB` and `TIMESCALE_USER` as ENV, `TIMESCALE_PASSWORD` as a SECRET.
 - **The secret-store key pinned:** `COREFLUX_SECRET_KEY`, base64 of 32 random bytes, set on the broker container before you enter the secret. Unpinned, the key is derived from the machine and a restore onto other hardware cannot read the secret.
@@ -174,15 +174,20 @@ An S7-300 can be read over PN and, at the same time, over MPI through an Etherne
 - With NTP the records' stamps are within 0.05 s of the broker's clock.
 - The program cannot read the diagnostic buffer on this family, and this CPU refuses it to an outside S7 reader too: the error-OB records take its place.
 
-**Simulated CPUs, in S7-PLCSIM Advanced V8.0**
+**Simulated CPUs, in S7-PLCSIM Advanced V8.0 Upd1 with TIA Portal V21 Upd3**
 - A CPU 1516-3 PN/DP, firmware V4.1: read whole, a power cycle and STOP and RUN seen, no record lost.
 - A CPU 1214C G2, firmware V4.1: read whole every 10 s for hours with no read error and no record missing. Not yet run on a first-generation S7-1200.
+- A firmware change on the 1516: its firmware set in TIA from V4.1 to V3.1 and back to V4.1, each a download and a start. The record of identity changes got exactly one firmware row per change, the old value right, each under the start it was read in. PLCSIM Advanced builds the simulated CPU anew for each firmware, so this shows that the record follows the value the CPU reports; on hardware the same rows come from a firmware update.
+
+**The identity, on all four CPUs**
+- Each CPU read its own identity with the kit: the CPU 315-2 PN/DP its module type name, SZL `0x011C` index 7, read by `RDSYSST` inside the program; the CPU 1511-1 PN with firmware V2.6 and the simulated 1516-3 PN/DP and 1214C G2 with firmware V4.1 their I&M0 data with `Get_IM_Data`, status 0 and maker id 42, Siemens.
 
 **Known limits**
 - Not yet exercised on a real CPU: the records of OB80, OB82 and OB121, and the module states. The meanings of Siemens' codes are reproduced from Siemens' manuals, not all confirmed on a CPU.
 - The ring holds 120 s. A broker that is away for longer loses the records in between: on our bench a 60 s broker stop cost 37 records, because its restart and reconnect took about 2.6 minutes.
 - The program reads the LEDs, so they are current only while the CPU scans.
-- The identity read is verified against the mock PLCs, the firmware update included. On the CPUs its instructions were proven as test blocks, `Get_IM_Data` on the CPU 1511-1 PN and on the simulated 1516-3 PN/DP and 1214C G2, the module type name on the CPU 315-2 PN/DP; the kit with them waits for its first download into those CPUs.
+- A firmware update on real hardware has not been recorded yet: the change record was played on the simulated 1516 and on the mock PLCs.
+- The identity read's instance DB, `IDB_PerfIdentity`, has been generated from the source in TIA V15.1 Upd8 (the CPU 1511-1 PN) and TIA V21 (the simulated 1516). If a TIA refuses it, the guide says how to let TIA make it.
 
 **Build it with us**
 The template is open and so is its list of what we have not covered: a CPU or firmware we have not measured, an error OB not yet seen on a real CPU, another family. If you have one on your bench, tell us what it reports. The contribution rules are in the template's GitHub folder.
@@ -215,6 +220,8 @@ The template is open and so is its list of what we have not covered: a CPU or fi
 - **PUT/GET is hardware configuration on an S7-1500:** a download in RUN does not load it, and every read is refused until the hardware is downloaded, which stops the CPU.
 - **A startup OB created as a program-cycle OB runs every cycle,** and nothing warns: the restart count ran to 32,767.
 - **TIA Portal V15.1 reads an external source with LF line endings as STL.** Keep the sources CRLF.
-- **Siemens' texts and meanings are reproduced from the manuals, with their source per row, and not all are confirmed on a CPU yet.** On the S7-1500 only OB122 has been measured so far. A code whose description does not match what your CPU did is a finding: corrections are welcome as a pull request in the template's GitHub repository.
+- **Access control refuses PUT/GET in a new project:** in TIA V19 or newer with S7-1500 firmware V3.1 or newer (S7-1200: V4.7 or newer, and the G2), a partner without a password gets the runtime rights of the user Anonymous, and a new project starts at No access. Disable access control, or give Anonymous a role with an access-level runtime right.
+- **A new TIA project for a simulated CPU needs the project property Protection → Support simulation during block compilation,** or the download stops at the first block with "… cannot be simulated". Seen on the simulated 1516, firmware V3.1 and V4.1.
+- **Siemens' texts and meanings are reproduced from the manuals, with their source per row, and not all are confirmed on a CPU yet.** On the S7-1500 three error OBs have been seen on a real CPU so far: OB122 with classic start information, OB83 and OB86 with S7-1500 start information. A code whose description does not match what your CPU did is a finding: corrections are welcome as a pull request in the template's GitHub repository.
 
 &nbsp;

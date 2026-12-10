@@ -1,6 +1,15 @@
 # Add the kit to an S7-1200 project
 
-**Written for:** an S7-1200 of the first generation, firmware V4.x (CPU 1211C to 1217C), in TIA Portal V20 or newer, added to a project that already runs a program. **Status: derived from the S7-1500 kit; the source compiles in TIA Portal V20 and V21. It runs on a simulated S7-1200 G2** (CPU 1214C AC/DC/Rly G2, firmware V4.1, in S7-PLCSIM Advanced V8.0 Upd1 with TIA Portal V21 Upd3), read whole every 10 seconds by a Coreflux 2.22 broker into the historian for hours, with no read error and no record missing; a STOP to RUN gave a new boot whose stamp equals the CPU's diagnostic buffer to the millisecond, the restart count one higher and the previous boot kept. **Not run yet on a first-generation CPU** (the one this guide is written for): the statements about it below are from Siemens' documentation until a bench confirms them, and the places most likely to need a correction are marked *to confirm*. The G2 has more memory and may name tags differently; what this guide says about retentive memory is for the first generation. **Needs:** STEP 7 Basic or Professional for your CPU's firmware, and no licence: the kit uses only PUT/GET and standard instructions.
+Step by step, from the CPU's settings to the first read. **Written for:** an S7-1200 of the first generation, firmware
+V4.x (CPU 1211C to 1217C), in TIA Portal V20 or newer, added to a project that already runs a program; the S7-1200 G2
+follows the same steps. **Needs:** STEP 7 Basic or Professional for your CPU's firmware, and no licence: the kit uses only
+PUT/GET and standard instructions. Where it has run, what was measured and why each step is as it is:
+[TIA-PROJECT-NOTES.md](TIA-PROJECT-NOTES.md). To update or remove the kit: [UPDATE-AND-REMOVAL.md](../UPDATE-AND-REMOVAL.md).
+
+**Status:** the whole kit runs on a simulated CPU 1214C AC/DC/Rly, a G2 (firmware V4.1). It has not run on a
+first-generation CPU yet: what this guide says about that generation is from Siemens' documentation, and the places most
+likely to need a correction are marked *to confirm*. The G2 has more memory; what this guide says about retentive memory
+is for the first generation.
 
 The kit is built to go into **a program that already exists** without touching its code:
 
@@ -35,27 +44,28 @@ The reader's side is the same: the three DBs have the same numbers, and every by
 | 885 | `FC_PerfFault` | `plc/health_kit.scl` | **OB80, OB82, OB83, OB86**, the ones your project has |
 | 888 | `FB_PerfIdentity` and its instance DB `IDB_PerfIdentity` | `plc/health_kit.scl` | `FC_PerfDiag` |
 
-**The source file holds the work, the OBs only start it.** `plc/health_kit.scl` generates the four types, the three DBs the reader reads, the six FCs, and one FB with its instance DB. No OB is in it: `OB_PerfMon` and `OB_PerfBoot` are two one-line blocks you create in TIA, where an OB gets its kind (program cycle, startup), and each only calls the FC of the same name and number.
-
-**A DB has the same number as the FC that writes it, and an OB the number of the FC it calls.** The `880` range is used because even crowded programs rarely reach it, and it is the range of the S7-1500 kit, so one reader configuration serves both families. 886 and 887 are kept free; 888 is the identity read's FB and its instance DB, as on the S7-1500.
-
-- `FC_PerfMon` measures the cycle with `RUNTIME` and closes one record per second into `DB_PerfMon`, the header and the ring of cycle records. It runs the two below it. Every cycle it also stamps the CPU's clock into `DB_PerfHealth`, for `ClockSkew`.
-- `FC_PerfDiag` reads the CPU's LEDs every 2 seconds into `DB_PerfDiag`, with the cycle figures. That DB also holds one slot per error OB, the previous boot's counters, a copy of `DB_PerfMon`'s boot facts and the CPU's identity.
-- `FB_PerfIdentity` reads **the CPU's own identity** after every start, with `Get_IM_Data`: its I&M0 data (manufacturer, order number, firmware version, hardware revision, serial number) into `DB_PerfDiag.IM0`, so the reader shows what the CPU says and a firmware update shows by itself. **It needs nothing from you:** `FC_PerfDiag` calls it with the CPU identifier `OB_PerfMon` already passes (`"Local~Common"`). It runs through its own instance DB, `IDB_PerfIdentity`, because `Get_IM_Data` needs one; it reads once after each start and tries again every 2 seconds until a read succeeds.
-- `FC_PerfHealth` runs the health loop in `DB_PerfHealth`, one counter per reading path.
-- `FC_PerfStamp` gives the CPU's clock, UTC, as two DINTs. `FC_PerfBoot` keeps the previous boot's counters and stamps the new boot. `FC_PerfFault` counts and records one error-OB call.
-- *PLC data types* holds `typPerfRecord`, `typPerfHealthSlot`, `typPerfClock` and `typPerfFaultSlot`, which have no number.
+`plc/health_kit.scl` generates every block in the table except the two OBs, which you create in step 6. A DB has the
+number of the FC that writes it, an OB the number of the FC it calls.
 
 ## 1. Start from the right project
-
-**A download replaces what is in the CPU.** Blocks that are in the CPU but not in the project are deleted.
 
 - **Work in the project the CPU runs.** If you do not have it, use *Online → Upload device as new station* first, and keep a copy.
 - Check *Online & diagnostics → General* shows the firmware the project's CPU has. TIA must support that firmware.
 - **Archive the project before you start** (*Project → Archive*). It is your way back.
 - **Check the memory first.** *Online & diagnostics → Memory* shows what is free. The kit needs about 9 KB of work memory for its DBs, plus its code; a CPU 1211C has 50 KB in all (30 KB on older firmware). The retentive memory is the tighter one: step 5.
 
-**A hardware download stops the CPU.** Steps 2 and 3 change the hardware configuration, so choose the moment.
+A download replaces what is in the CPU: blocks that are in the CPU but not in the project are deleted. Steps 2 and 3
+change the hardware configuration, and **a hardware download stops the CPU**: choose the moment.
+
+**No physical CPU? A simulated one works:** S7-PLCSIM Advanced runs the kit on an S7-1200 G2 like the hardware, and it is
+read the same way over the network. One project setting is needed first, before any compile:
+
+1. In the project tree, right-click the **project itself** (the top node) *→ Properties*, tab **Protection**.
+2. Under *Support for simulation and virtual PLCs*, tick **Support simulation during block compilation**. OK.
+3. If blocks were compiled before: *Compile → Software (rebuild all blocks)*, every block, not only the changed ones.
+
+Without it the download to the simulator stops at the first block, "… cannot be simulated", and each block's own
+*Can be simulated with SIMATIC S7-PLCSIM* is greyed out: it follows the project. A new project has it off.
 
 ## 2. Allow the reads
 
@@ -65,10 +75,24 @@ The reader's side is the same: the three DBs have the same numbers, and every by
 |---|---|---|
 | PN address | *PROFINET interface [X1] → Ethernet addresses* | the CPU's address, e.g. `192.168.1.30` / `255.255.255.0` |
 | PUT/GET | *Protection & Security → Connection mechanisms* | **Permit access with PUT/GET communication from remote partner**: on |
-| Access level | *Protection & Security → Access level* | one that allows HMI access: *Full access* or *Read access*; with a password for full access, the reader still works |
 | Connection resources | *Online & diagnostics → Connection information* | one free connection per reading path, on top of what is in use |
 
-> **Important: PUT/GET is part of the hardware configuration.** A download of the program alone does not load it: download *Hardware configuration* too, which stops the CPU. Until then every read is refused, and the reader reports an error ending in `81 04`.
+**The access level.** Where it is set depends on your TIA version and the CPU's firmware. Look at *Properties → General →
+Protection & Security*:
+
+- **It has *Access control*** (TIA V19 or newer, with a first-generation CPU on firmware V4.7 or newer, or a G2). New
+  projects start with *No access*, which refuses every PUT/GET read. Choose one:
+  - **a) No access control:** *Access control → Disable access control*. Every partner then has full access.
+  - **b) Access control on:** the reader logs in as no one, so it gets the rights of the user **Anonymous**.
+    1. *Project tree → Security settings → Users and roles → Roles*: add a role, e.g. `PLC reader`.
+    2. Below the roles, tab *Runtime rights*: in *Function rights categories* select *Runtime rights →* your CPU, and tick
+       **Full access** in the *Access level* group (lower levels untested). The kit writes one byte per reading path, the
+       health loop's echo.
+    3. Tab *Users*: enable the user **Anonymous** and assign it the role.
+- **It has *Access level*** (TIA V18 or older, or a first-generation CPU below firmware V4.7): select any level except
+  **No access (complete protection)**. The reader uses no password.
+
+> **Important: PUT/GET and the access level are part of the hardware configuration.** A download of the program alone does not load them: download *Hardware configuration* too, which stops the CPU. Until then every read is refused, and the reader reports an error ending in `81 04`.
 
 PUT/GET has no authentication: whoever reaches port 102 can read and write. Keep the reader on the machine network, never on an office or public one.
 
@@ -81,14 +105,7 @@ The kit stamps every record with the CPU's system time, which is UTC. **A CPU th
 - Once: *Online & diagnostics → Functions → Set time*, *Take from PG/PC*.
 - To keep it right: *Properties → PROFINET interface [X1] → Time synchronization*, NTP, with a server the CPU can reach.
 
-**Good engineering practice: synchronise every CPU from NTP, not only this one.**
-- **A clock set by hand is right only at that moment.** A CPU's clock drifts, and a simulated CPU's clock stands still while its host sleeps.
-- **With NTP, the stamps line up:** the kit's records, the diagnostic buffer, the broker and the historian, across every CPU of the plant. That is what lets you put an event in the buffer next to a record or an alert.
-- **Use a time server on the machine network** that the CPU reaches: the plant's own, or an edge or gateway that serves NTP. Enter as many as you have. The addresses are your plant's: this guide gives none.
-- **The kit tells you how well it works:** it stamps the CPU's clock every cycle into `DB_PerfHealth`, and the broker's `ClockSkew` is that clock against its own.
-- **The CPU's time zone does not matter to the kit,** which stamps UTC.
-
-Tried on the S7-1500 kit, set up the same way on a CPU 1511-1 PN and on a simulated CPU 1516-3 PN/DP in S7-PLCSIM Advanced V8.0 Upd1. The simulated CPU's clock, set by hand, was 27 s behind after an hour and a half. Once it was synchronised, records reached the broker 0.5 to 0.6 s after their stamp. On a simulated CPU 1214C G2 (firmware V4.1, same simulator) the clock, set by hand, was 52 s off; once synchronised, records arrived within a second of their stamp. **Not tried on a first-generation S7-1200 yet.**
+The CPU's time zone does not matter: the kit stamps UTC.
 
 ## 4. Import the code
 
@@ -98,13 +115,13 @@ Tried on the S7-1500 kit, set up the same way on a CPU 1511-1 PN and on a simula
 
 The source names no block numbers, so nothing it generates can overwrite a block of yours. A block of the same **name** would be replaced: check *Program blocks* has none starting with `FC_Perf`, `FB_Perf`, `DB_Perf`, `IDB_Perf`, `OB_Perf` or `typPerf` first.
 
-**If TIA refuses `IDB_PerfIdentity`** (the instance DB of `FB_PerfIdentity`, the one DB in the source that is written as an instance: the form TIA itself writes for one, not yet confirmed on an import), let TIA make it: *Add new block → Data block*, **Type** `FB_PerfIdentity`, name `IDB_PerfIdentity`, number *manual* **888**. Then open the source in an editor that keeps CRLF, delete the block from its `DATA_BLOCK "IDB_PerfIdentity"` line to the `END_DATA_BLOCK` below it, and generate again. Errors in `FC_PerfDiag` after such a refusal usually follow from it: `FC_PerfDiag` calls `IDB_PerfIdentity`.
+**If TIA refuses `IDB_PerfIdentity`**, let TIA make it: *Add new block → Data block*, **Type** `FB_PerfIdentity`, name `IDB_PerfIdentity`, number *manual* **888**. Then open the source in an editor that keeps CRLF, delete the part from `DATA_BLOCK "IDB_PerfIdentity"` to its `END_DATA_BLOCK`, and generate again. Errors in `FC_PerfDiag` after such a refusal usually follow from it: `FC_PerfDiag` calls `IDB_PerfIdentity`.
 
-The source uses `LReal`, `DTL`, `HW_ANY`, `OB_ANY`, `RUNTIME`, `RD_SYS_T` and `LED`, all documented for the S7-1200 from firmware V4.0. An error naming one of them points to an older firmware. It also uses `Get_IM_Data` (the identity read), as a multi-instance in `FB_PerfIdentity`: that compiled and read the CPU's identity on the simulated S7-1200 G2 (firmware V4.1, TIA V21) as a test block; *to confirm* on a first-generation CPU and with the kit's whole source.
+The source uses `LReal`, `DTL`, `HW_ANY`, `OB_ANY`, `RUNTIME`, `RD_SYS_T` and `LED`, all documented for the S7-1200 from firmware V4.0. An error naming one of them points to an older firmware. It also uses `Get_IM_Data` (the identity read), as a multi-instance in `FB_PerfIdentity`; *to confirm* on a first-generation CPU.
 
 ## 5. Confirm the blocks and set their numbers
 
-Check every FC, FB, DB and type in *The blocks at a glance* was created. TIA gives each generated block the next free number, so set them by hand from that table: on each block, *Properties → General → Numbering → Manual.* Check the `880` range is free first.
+Check every FC, FB and DB in *The blocks at a glance* was created, and under *PLC data types* the four types `typPerfRecord`, `typPerfHealthSlot`, `typPerfClock` and `typPerfFaultSlot`, which have no number. TIA gives each generated block the next free number, so set them by hand from that table: on each block, *Properties → General → Numbering → Manual.* Check the `880` range is free first.
 
 **The DB numbers matter:** the broker addresses them by number. If you pick others, use them in the route too.
 
@@ -145,7 +162,7 @@ With *Retain off*, values you set in `DB_PerfMon` at run time (the histogram edg
 
 Put a comment above each line saying why it is there, for whoever opens the OB later: `// Performance Monitor: the kit's cycle measurement, records, health loop and diagnostics` and `// Performance Boot Log: keeps the previous boot's counters, stamps this boot`.
 
-**The CPU's hardware identifier:** *PLC tags → Show all tags → System constants*, the constant of the CPU itself, of type `Hw_SubModule`, usually named `Local~Common`. The same number is under *Device view → the CPU → Properties → System constants*. If yours has another name, use it in the OB880 line. *To confirm:* that `LED` accepts this identifier on an S7-1200; a wrong one shows as a negative value in `DB_PerfDiag.Led` (step 9). The identity read takes the same identifier: on the simulated S7-1200 G2 `Get_IM_Data` read the CPU's identity on `Local~Common`, and a wrong one shows in `DB_PerfDiag.ImStatus` (step 9).
+**The CPU's hardware identifier:** *PLC tags → Show all tags → System constants*, the constant of the CPU itself, of type `Hw_SubModule`, usually named `Local~Common`. The same number is under *Device view → the CPU → Properties → System constants*. If yours has another name, use it in the OB880 line. `LED` accepts it on the simulated G2 (read 2026-12-09); *to confirm* on a first-generation CPU; a wrong one shows as a negative value in `DB_PerfDiag.Led` (step 9). The identity read takes the same identifier, and a wrong one shows in `DB_PerfDiag.ImStatus` (step 9).
 
 If the project already has a program-cycle OB numbered above 880, the kit then runs before that one, not last. Nothing breaks: the cycle is still measured from call to call.
 
@@ -276,9 +293,9 @@ Then a STOP to RUN: `RestartCount` is one higher, `DB_PerfDiag.PrevBootDate` and
 
 Compare the cycle times with step 2.
 
-**In STOP the kit's DBs keep their last values.** The program writes them, and the program does not run in STOP: `Seq` stands still, and `DB_PerfDiag.Led` still says RUN. A reader must take the CPU's state from `Seq` (no new record while the reads still answer means the CPU is not scanning) and never from the stored LEDs. The DBs stay readable in STOP.
+In STOP the kit's DBs keep their last values: the program does not run.
 
-**Set the histogram once, before comparing anything:** `DB_PerfMon.Edges_ms` holds the buckets' upper edges. The default is `2 | 5 | 10 | 20 | 40 | 60 | 100` ms, to separate an idle CPU from one running a real program. With `DB_PerfMon` not retained, set them as start values (step 5).
+Set the histogram once, before comparing anything: `DB_PerfMon.Edges_ms` holds the buckets' upper edges, by default `2 | 5 | 10 | 20 | 40 | 60 | 100` ms. With `DB_PerfMon` not retained, set them as start values (step 5).
 
 ## 10. The first read
 
@@ -308,8 +325,4 @@ Publish anything to `s7test/cmd/read`. `s7test/res/read` answers with `{"success
 | `Siemens S7 PLC is not connected` | the route has no connection: check the address, port 102, and `SLOT 1` |
 | Route says added, but stays `Disconnected` | read the broker log; a tier limit is one cause, and each `ADD EVENT` counts as an action |
 
-**The reader's decoder must know the family.** A decoder written for the S7-1500 kit checks `CpuFamily` and refuses `1200` until it is told that this family has the same layout. What it must treat differently: `CommLoad_pct` is `-1` (not available), and the slots of OB121 and OB122 are always empty.
-
-## 11. To remove the kit
-
-Delete the `FC_PerfFault` network from each error OB, then OB880, OB884, every `FC_Perf`, `FB_Perf`, `DB_Perf`, `IDB_Perf` and `typPerf` block, and download. Undo step 2's PUT/GET if nothing else uses it.
+**The broker side** is the template's S7-1500 notebook with three changes: the route's `CPU_TYPE` is `"S71200"`, the PLC's `PLCS` entry has `"family": "s7-1200"` and its own model, and the `Uns` action leaves out the OB121 and OB122 leaves. Its decoder already knows the family: it accepts `CpuFamily` 1200 with the S7-1500 layout, publishes the communication load as `-1` with status `Bad`, and reads only the four error-OB slots an S7-1200 writes.

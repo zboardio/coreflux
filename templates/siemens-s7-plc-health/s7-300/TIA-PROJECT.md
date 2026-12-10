@@ -2,10 +2,8 @@
 
 **Tested on:** CPU 315-2 PN/DP, `6ES7 315-2EH13-0AB0`. **Needs:** TIA Portal with STEP 7 Professional, because STEP 7 Basic does not cover the S7-300.
 
-There are two ways in:
-
-- **The project archive in `tia/`:** *Project → Retrieve*, then set your CPU and addresses (step 2). The blocks, their numbers and the OB calls are already done, so continue at step 8.
-- **Your own project, from source:** follow every step. Use this when the CPU already runs a program.
+Follow every step, in a new project or in the one the CPU already runs: the blocks come from the source.
+To update or remove the kit: [UPDATE-AND-REMOVAL.md](../UPDATE-AND-REMOVAL.md).
 
 The addresses below are examples: use your own.
 

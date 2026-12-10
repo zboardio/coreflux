@@ -32,7 +32,8 @@ because each family reaches its diagnostics differently.
 | [`s7-1200/`](s7-1200/TIA-PROJECT.md) | S7-1200 | runs on a simulated CPU 1214C G2 (firmware V4.1), read over PN; not yet on a first-generation CPU. Its DBs read like the S7-1500's |
 
 Each folder holds `TIA-PROJECT.md`, one guide from the IP address to the first read, and `plc/`, the blocks as a TIA
-external source.
+external source. `s7-1500/` and `s7-1200/` also hold `TIA-PROJECT-NOTES.md`, the guide's background: where it has run,
+what was measured.
 
 ## Try it
 
@@ -200,6 +201,7 @@ Python script count as actions):
 | Leaf | Units | S7-300 | S7-1200 | S7-1500 | What |
 |---|---|---|---|---|---|
 | `CycleMin`, `CycleAvg`, `CycleMax` | ms | yes | yes | yes | the newest one-second record |
+| `CycleMin60s`, `CycleAvg60s`, `CycleMax60s` | ms | yes | yes | yes | the 60 s up to the newest record: the shortest, the mean of the averages, the longest; a spike between two reads is kept |
 | `CommLoad` | % | -1, status `Bad` | -1, status `Bad` | yes | communication load, `RT_INFO` |
 | `OB80Events`, `OB82Events`, `OB86Events` | 1 | yes | yes | yes | calls since the boot |
 | `OB83Events` | 1 | | yes | yes | calls since the boot |
@@ -242,7 +244,8 @@ records, the broker's time for what the broker derives), `datatype` (`number` ·
 
 | Path | What |
 |---|---|
-| `s7-300/`, `s7-1200/`, `s7-1500/` | the PLC side per family: the blocks (`plc/health_kit.scl`) and the guide (`TIA-PROJECT.md`) |
+| `s7-300/`, `s7-1200/`, `s7-1500/` | the PLC side per family: the blocks (`plc/health_kit.scl`), the guide (`TIA-PROJECT.md`) and, for the S7-1200 and S7-1500, its background (`TIA-PROJECT-NOTES.md`) |
+| `UPDATE-AND-REMOVAL.md` | how to update the kit in a CPU that already runs it, and how to remove it, for the three families |
 | `src/*.lotnb.md` | the notebooks as authored; the `.lotnb` files are rendered from them |
 | `sql/` | the historian: schema, fleet functions, Siemens' texts as CSV and generated SQL, the two roles ([`sql/README.md`](sql/README.md)) |
 | `grafana/provisioning/` | the datasource (uid `timescale-edge`), the fleet and detail dashboards, the alert rules ([`grafana/README.md`](grafana/README.md)) |
@@ -281,7 +284,7 @@ the registry's `paths`. It is documented, not a cell, because it is a third conn
 Grafana opens on the **PLC fleet**: every PLC, worst first, with its state, paths, health loop and cycle against its own
 watchdog, built for a site of some 50 PLCs. A click opens the **detail page of its family**, which holds only what that
 family has: the diagnostic buffer with Siemens' texts on an S7-300; the error OBs with their meaning and the LEDs on an
-S7-1200 or S7-1500 (and `RT_INFO` on an S7-1500); then the boots, the health loop, the cycle and the reads per path. Nine
+S7-1200 or S7-1500 (and `RT_INFO` on an S7-1500); then the boots, the health loop, the cycle and the reads per path. Ten
 alert rules per family show their state on the pages; as shipped, nothing is sent.
 
 The datasource, uid `timescale-edge`, reads the historian as `grafana_reader`, with the connection from the container's
@@ -367,13 +370,18 @@ environment (`TIMESCALE_HOST`, `TIMESCALE_DB`, `GRAFANA_READER_USER`, `GRAFANA_R
 
 Not yet exercised on a CPU: the records of OB80, OB82 and OB121, and the module states.
 
-**The identity read** is verified against the mock PLCs, a firmware update included. On the CPUs its instructions were
-proven as test blocks: `Get_IM_Data` (as a multi-instance in an FB) on the CPU 1511-1 PN in TIA V15.1 and on the simulated
-1516-3 PN/DP and 1214C G2 in TIA V21; the module type name, SZL `0x011C` index 7, on the CPU 315-2 PN/DP. The kit with
-these reads waits for its first download into those CPUs.
+**The identity read, on all four CPUs (2026-12-09).** Each read its own identity with the kit: the CPU 315-2 PN/DP its
+module type name, SZL `0x011C` index 7, read by `RDSYSST` inside the program; the CPU 1511-1 PN (firmware V2.6) and the
+simulated CPU 1516-3 PN/DP and CPU 1214C G2 (firmware V4.1, S7-PLCSIM Advanced V8.0 Upd1, TIA Portal V21 Upd3) their I&M0
+with `Get_IM_Data`: `ImStatus` 0, maker id 42. `IDB_PerfIdentity` was generated from the source in TIA V15.1 Upd8
+(downloaded to the CPU 1511-1 PN) and in TIA V21 (the simulated 1516); if a TIA refuses it, the guide's step 4 has the fallback.
 
 **S7-1500: CPU 1516-3 PN/DP, firmware V4.1**, in S7-PLCSIM Advanced V8.0 Upd1: read whole, a power cycle and STOP/RUN
-seen, no record lost.
+seen, no record lost. **A firmware change (2026-12-09/10):** the firmware set in TIA from V4.1 to V3.1 and back to V4.1,
+each a download and a start. `plc_identity_change` got exactly one firmware row per change, the old value right, each
+under the start it was read in. PLCSIM Advanced builds the simulated CPU anew for each firmware, so this shows that the
+record follows the value the CPU reports; on hardware the same rows come from a firmware update, which has not been
+recorded yet.
 
 **S7-1200: CPU 1214C G2, firmware V4.1**, in S7-PLCSIM Advanced V8.0 Upd1 with TIA Portal V21: read whole every 10 s for
 hours with no read error and no record missing; a STOP to RUN gave a new boot whose stamp equals the CPU's buffer to the
@@ -389,6 +397,12 @@ millisecond; with NTP, records within a second of their stamp.
 - **A startup OB created as "Program cycle" runs every cycle** and nothing warns: the restart count ran to 32,767. The
   guides say how to create the kit's two OBs with their kinds.
 - **TIA Portal V15.1 reads an external source with LF line endings as STL.** The sources here are CRLF; keep them so.
+- **Access control refuses PUT/GET in a new project:** in TIA V19 or newer with S7-1500 firmware V3.1 or newer (S7-1200:
+  V4.7 or newer, and the G2), a partner without a password gets the runtime rights of the user *Anonymous*, and a new
+  project starts at *No access*. Disable access control, or give Anonymous a role with an *Access level* runtime right.
+- **A new TIA project for a simulated CPU needs *Support simulation during block compilation*** (the project's
+  *Properties → Protection*), or the download stops with "… cannot be simulated". Seen on the simulated 1516, firmware
+  V3.1 and V4.1.
 - **A STARTUP waits up to a minute for an absent PROFINET device** before RUN; the kit's boot stamp is the moment of RUN.
 - **The meanings of Siemens' codes are reproduced, not all confirmed on a CPU** ([`sql/README.md`](sql/README.md)).
 
@@ -408,7 +422,7 @@ these in front of you, a few minutes of your time closes a gap for everyone who 
 | A first-generation S7-1200 | does `health_kit.scl` generate and run, on which firmware |
 | The identity on your CPU | the `_nameplate` it publishes, and your CPU's order number with its designation for `ORDER_TABLE` |
 | An S7-400 | the S7-300 kit follows its rules, and nobody has run it there |
-| An S7-1500 on firmware newer than V2.6, or a software controller | the first read described in the guide, and whether `LED` and `RT_INFO` answer |
+| A physical S7-1500 on newer firmware, or a software controller | the first read described in the guide, and whether `LED` and `RT_INFO` answer |
 | TIA Portal versions other than V15.1 and V21 | does the external source generate without errors |
 | The meaning of a Siemens code we got wrong | the code, your reading of it, and the manual page |
 | Another vendor's PLC | open an issue first: the three DBs' idea carries over, the blocks do not |

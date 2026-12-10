@@ -249,7 +249,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "One row per PLC from the view plc_latest, worst first, its vendor (the OEM) first (severity: 5 STOP — FAULT or UNREACHABLE, 4 STOP, 3 NO DATA, 2 STARTUP, a path not online, the health loop stalled or corrupt, or the cycle at 80 % of the watchdog, 1 error-OB calls in 24 h or the cycle at 50 %, 0 nothing to see). Click a PLC for its detail page. paths = each path it is read over with its DeviceStatus. cycle = the newest window's average and the longest of the last 5 min; of watchdog = that longest against the PLC's own maximum cycle time. error-OB calls 24 h: plc_faults_24h() (S7-300: OB80 calls and faults before STOP; S7-1500: the calls of its six error OBs). last good read = seconds since a read without error. vendor and firmware as the CPU itself reports them (the vendor: its model's until it has); firmware since = the start in which it first reported that firmware (by the CPU's clock; a firmware update always restarts the CPU).",
+      "description": "One row per PLC from the view plc_latest, worst first, its vendor (the OEM) first (severity: 5 STOP — FAULT or UNREACHABLE, 4 STOP, 3 NO DATA, 2 STARTUP, a path not online, the health loop stalled or corrupt, or the cycle at 80 % of the watchdog, 1 error-OB calls in 24 h or the cycle at 50 %, 0 nothing to see). Click a PLC for its detail page. paths = each path it is read over with its DeviceStatus. cycle = the newest window's average and the longest of the last 5 min; of watchdog = that longest against the PLC's own maximum cycle time. error-OB calls 24 h: plc_faults_24h() (S7-300: OB80 calls and faults before STOP; S7-1500: the calls of its six error OBs; S7-1200: of its four). last good read = seconds since a read without error. vendor and firmware as the CPU itself reports them (the vendor: its model's until it has); firmware since = the start in which it first reported that firmware (by the CPU's clock; a firmware update always restarts the CPU).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1247,7 +1247,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "timescale-edge"
       },
-      "description": "What happened in the fleet in the range, newest first: every change of the broker's verdicts (CpuScanning, DeviceStatus, Health per path), every fault an S7-300's error OB recorded before a STOP, and the newest call of each S7-1500 error OB with Siemens' meaning (plc_ob_call_text; a busy OB appears once, with its count). The diagnostic buffer and every call: the PLC's detail page.",
+      "description": "What happened in the fleet in the range, newest first: every change of the broker's verdicts (CpuScanning, DeviceStatus, Health per path), every fault an S7-300's error OB recorded before a STOP, and the newest call of each S7-1500 and S7-1200 error OB with Siemens' meaning (plc_ob_call_text; a busy OB appears once, with its count). The diagnostic buffer and every call: the PLC's detail page.",
       "fieldConfig": {
         "defaults": {
           "color": {

@@ -27,7 +27,9 @@ ALTER TABLE plc_model ADD COLUMN IF NOT EXISTS vendor text;
 INSERT INTO plc_model (model, vendor, family, interfaces, watchdog_default_ms, description) VALUES
     ('CPU 315-2 PN/DP', 'Siemens', 's7-300', '{X1 MPI/DP,X2 PN}', 150, 'S7-300, an MPI/DP interface and one PROFINET interface'),
     ('CPU 1511-1 PN', 'Siemens', 's7-1500', '{X1 PN}', 150, 'S7-1500, one PROFINET interface (two ports)'),
-    ('CPU 1214C AC/DC/Rly G2', 'Siemens', 's7-1200', '{X1 PN}', 150, 'S7-1200 G2, one PROFINET interface (two ports)')
+    -- The model is the CPU's own name; a G2 (6ES7 214-1BH50-...) and a first-generation 1214C share it: the article number
+    -- in the PLC's identity tells them apart.
+    ('CPU 1214C AC/DC/Rly', 'Siemens', 's7-1200', '{X1 PN}', 150, 'S7-1200, one PROFINET interface; the article number tells a G2 from a first-generation CPU')
 ON CONFLICT (model) DO UPDATE SET vendor = EXCLUDED.vendor, family = EXCLUDED.family, interfaces = EXCLUDED.interfaces,
                                   watchdog_default_ms = EXCLUDED.watchdog_default_ms, description = EXCLUDED.description;
 -- A model the broker registered (CPU 1516-3 PN/DP, 2026-11-19; a registration names no vendor): the S7 families are Siemens'.

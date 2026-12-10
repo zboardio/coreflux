@@ -42,7 +42,10 @@ matter: the route addresses them by number.
 
 On the CPU: **"Permit access with PUT/GET communication from remote partner"** on (it is hardware configuration: the
 reads are refused with `0x8104` until the hardware is downloaded), **optimized block access off** on the three DBs, and a
-CPU clock in UTC is assumed (the kit stamps records with `RD_SYS_T`, which is UTC).
+CPU clock in UTC is assumed (the kit stamps records with `RD_SYS_T`, which is UTC). In TIA V19 or newer with firmware
+V3.1 or newer (S7-1200: V4.7 or newer, and the G2), a reader without a password gets the runtime rights of the user
+**Anonymous**, and a new project starts at *No access*, which refuses PUT/GET: disable access control, or give Anonymous
+a role with an *Access level* runtime right (*Security settings → Users and roles*).
 
 ### 2. The historian
 

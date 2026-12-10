@@ -46,8 +46,9 @@ generated from them.
   Portal help, "Functional description of S7-1500 CPUs" (one page per OB, linked per row), and the classic S7-300/400
   form, which an S7-1500 project migrated from an S7-300 can keep, from A5E02789976-01 and A5E02790053-01 (page cited).
 
-**These are reproduced meanings, and only some are confirmed on a CPU.** On the S7-1500 so far only OB122 (both forms)
-has been measured; the classic OB82 and OB86 interfaces were measured, never a value an S7-1500 puts in them. A code
+**These are reproduced meanings, and only some are confirmed on a CPU.** On the S7-1500 three error OBs have been seen
+on a real CPU so far: OB122 with classic start information, OB83 and OB86 with S7-1500 start information. The classic
+OB82 and OB86 interfaces were measured, never a value an S7-1500 puts in them. A code
 whose description does not match what your CPU did, a text that differs from what your TIA shows, an event or code that
 is missing: each is a finding, and **corrections and additions are welcome as a pull request** against the CSV, with the
 source of the correction (a manual page, or what your CPU and TIA showed).
